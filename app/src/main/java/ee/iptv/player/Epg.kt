@@ -29,7 +29,15 @@ object Epg {
     private val ids = HashMap<String, String>()
     private val main = Handler(Looper.getMainLooper())
 
-    private fun file(c: Context) = File(c.filesDir, "epg.db")
+    fun file(c: Context, id: Int = Sources.active(c)?.id ?: 0) = File(c.filesDir, if (id == 0) "epg.db" else "epg_$id.db")
+
+    /** another playlist was chosen: its guide is a different file */
+    fun reset() {
+        db?.close()
+        db = null
+        ids.clear()
+        status = ""
+    }
 
     private fun open(c: Context): SQLiteDatabase? {
         db?.let { return it }
@@ -65,11 +73,14 @@ object Epg {
     fun update(context: Context, force: Boolean) {
         val c = context.applicationContext
         val s = Settings(c)
-        val url = s.epg.ifEmpty { s.p.getString("epgFromList", "")!! }
-        if (url.isEmpty()) { if (force) say("Ссылки на программу нет ни в плейлисте, ни в настройках"); return }
-        val fresh = file(c).exists() && System.currentTimeMillis() - file(c).lastModified() < 12 * 3600_000L
-        if (loading || (fresh && !force)) return
+        val source = Sources.active(c) ?: return
+        // reading the list is what notes the guide link inside it
         val channels = Playlist.channels(c)
+        val url = source.epg.ifEmpty { s.p.getString("epgFromList", "")!! }
+        val target = file(c, source.id)
+        if (url.isEmpty()) { if (force) say("Ссылки на программу нет ни в плейлисте, ни в настройках"); return }
+        val fresh = target.exists() && System.currentTimeMillis() - target.lastModified() < 12 * 3600_000L
+        if (loading || (fresh && !force)) return
         loading = true
         say("Программа загружается…")
         thread {
@@ -84,11 +95,13 @@ object Epg {
                     if (count > 0) {
                         db?.close()
                         db = null
-                        tmp.renameTo(file(c))
+                        tmp.renameTo(target)
                         say("Программа загружена: передач $count")
                     } else say("В программе нет каналов из плейлиста")
                 }.onFailure { say("Программа не загрузилась: ${it.javaClass.simpleName}") }
                 tmp.delete()
+                // the playlist was switched while this one was loading
+                if (Sources.active(c)?.id.let { it != null && it != source.id }) update(c, false)
             }
         }
     }

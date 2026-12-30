@@ -1,25 +1,83 @@
 package ee.iptv.player
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPInputStream
 
+/** one of the saved playlists; url is empty for one opened from a file */
+data class Source(val id: Int, val name: String, val url: String, val epg: String)
+
+/** the saved playlists, of which one at a time is in use */
+object Sources {
+    fun all(c: Context): List<Source> {
+        val p = Settings(c).p
+        val saved = p.getString("lists", null)
+        if (saved != null) {
+            val a = JSONArray(saved)
+            return (0 until a.length()).map { a.getJSONObject(it) }
+                .map { Source(it.getInt("id"), it.getString("name"), it.getString("url"), it.getString("epg")) }
+        }
+        // the single playlist of earlier versions becomes the first of the list
+        if (!File(c.filesDir, "playlist.m3u").exists()) return emptyList()
+        val first = listOf(Source(0, "Плейлист 1", p.getString("url", "")!!, p.getString("epg", "")!!))
+        store(c, first)
+        return first
+    }
+
+    fun store(c: Context, list: List<Source>) {
+        val a = JSONArray()
+        for (s in list) a.put(JSONObject().put("id", s.id).put("name", s.name).put("url", s.url).put("epg", s.epg))
+        Settings(c).p.edit().putString("lists", a.toString()).apply()
+    }
+
+    fun active(c: Context): Source? {
+        val list = all(c)
+        val id = Settings(c).p.getInt("active", 0)
+        return list.firstOrNull { it.id == id } ?: list.firstOrNull()
+    }
+
+    fun change(c: Context, source: Source) = store(c, all(c).map { if (it.id == source.id) source else it })
+
+    fun nextId(c: Context) = (all(c).maxOfOrNull { it.id } ?: -1) + 1
+
+    fun use(c: Context, id: Int) {
+        // categories differ from list to list
+        Settings(c).p.edit().putInt("active", id).remove("group").remove("epgFromList").apply()
+        Epg.reset()
+    }
+
+    fun remove(c: Context, id: Int) {
+        val wasActive = active(c)?.id == id
+        Playlist.file(c, id).delete()
+        Epg.file(c, id).delete()
+        val left = all(c).filter { it.id != id }
+        store(c, left)
+        if (wasActive) use(c, left.firstOrNull()?.id ?: 0)
+    }
+}
+
 object Playlist {
     private var loaded = listOf<Channel>()
-    private var stamp = -1L
+    private var stamp = ""
 
-    private fun file(c: Context) = File(c.filesDir, "playlist.m3u")
+    fun file(c: Context, id: Int) = File(c.filesDir, if (id == 0) "playlist.m3u" else "playlist_$id.m3u")
 
     fun channels(c: Context): List<Channel> {
-        val f = file(c)
+        val source = Sources.active(c) ?: return emptyList()
+        val f = file(c, source.id)
         if (!f.exists()) return emptyList()
-        if (stamp != f.lastModified()) {
+        val now = "${f.path}:${f.lastModified()}"
+        // switching removes the guide link, so it is read again even for a cached list
+        val s = Settings(c)
+        if (stamp != now || !s.p.contains("epgFromList")) {
             val text = f.readText()
             loaded = M3u.parse(text)
-            stamp = f.lastModified()
-            Settings(c).p.edit().putString("epgFromList", M3u.epgUrl(text)).apply()
+            stamp = now
+            s.p.edit().putString("epgFromList", M3u.epgUrl(text)).apply()
         }
         return loaded
     }
@@ -37,13 +95,11 @@ object Playlist {
     }
 
     /** returns the number of channels; nothing is saved when there are none */
-    fun save(c: Context, text: String): Int {
+    fun save(c: Context, id: Int, text: String): Int {
         val list = M3u.parse(text)
         if (list.isNotEmpty()) {
-            file(c).writeText(text)
-            loaded = list
-            stamp = file(c).lastModified()
-            Settings(c).p.edit().putString("epgFromList", M3u.epgUrl(text)).apply()
+            file(c, id).writeText(text)
+            stamp = ""
         }
         return list.size
     }

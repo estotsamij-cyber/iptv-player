@@ -44,17 +44,26 @@ class SettingsActivity : Activity() {
 
         when (tab) {
             0 -> {
-                row("Ссылка на плейлист", "") { askUrl() }
-                row("Файл с устройства", "") { pickFile() }
-                row("Обновить по ссылке", "") {
-                    val url = s.p.getString("url", "")!!
-                    if (url.isEmpty()) askUrl() else load(url)
+                val lists = Sources.all(this)
+                val active = Sources.active(this)
+                for (source in lists) row(source.name, if (source.id == active?.id) "● играет" else "выбрать") {
+                    if (source.id == active?.id) manage(source)
+                    else {
+                        Sources.use(this, source.id)
+                        status = ""
+                        Epg.update(this, false)
+                    }
                 }
+                row("➕ Добавить по ссылке", "") { askSource(null) }
+                row("➕ Добавить из файла", "") { pickFile() }
+                if (active != null && active.url.isNotEmpty()) row("Обновить по ссылке", "") { load(active) }
                 val count = Playlist.channels(this).size
-                note(status.ifEmpty { if (count == 0) "Плейлиста пока нет" else "Каналов: $count" })
-                row("Своя ссылка на программу", if (s.epg.isEmpty()) "из плейлиста" else "задана") { askEpg() }
-                row("Обновить программу передач", "") { Epg.update(this, true) }
-                note(Epg.status)
+                note(status.ifEmpty { if (count == 0) "Плейлиста пока нет" else "Каналов: $count. Нажми на играющий — переименовать, сменить ссылку или удалить." })
+                if (active != null) {
+                    row("Своя ссылка на программу", if (active.epg.isEmpty()) "из плейлиста" else "задана") { askEpg(active) }
+                    row("Обновить программу передач", "") { Epg.update(this, true) }
+                    note(Epg.status)
+                }
             }
             1 -> {
                 row("Чем играть", playerName()) { choosePlayer() }
@@ -125,40 +134,77 @@ class SettingsActivity : Activity() {
             .show()
     }
 
-    private fun askUrl() {
-        val input = EditText(this).apply {
-            hint = "http://…"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setText(s.p.getString("url", ""))
-        }
-        AlertDialog.Builder(this).setTitle("Ссылка на плейлист").setView(input)
-            .setPositiveButton("Добавить") { _, _ -> load(input.text.toString().trim()) }
+    private fun manage(source: Source) {
+        AlertDialog.Builder(this).setTitle(source.name)
+            .setItems(arrayOf("Название и ссылка", "Удалить")) { _, i ->
+                if (i == 0) askSource(source) else askRemove(source)
+            }.show()
+    }
+
+    private fun askRemove(source: Source) {
+        AlertDialog.Builder(this).setTitle("Удалить «${source.name}»?")
+            .setPositiveButton("Удалить") { _, _ ->
+                Sources.remove(this, source.id)
+                status = ""
+                Epg.update(this, false)
+                build()
+            }
             .setNegativeButton("Отмена", null).show()
     }
 
-    private fun load(url: String) {
+    /** null adds a new one, otherwise the given one is edited */
+    private fun askSource(old: Source?) {
+        fun field(hintText: String, value: String, type: Int) = EditText(this).apply {
+            hint = hintText
+            inputType = InputType.TYPE_CLASS_TEXT or type
+            setText(value)
+        }
+        val name = field("Название", old?.name ?: "", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        val url = field("http://…", old?.url ?: "", InputType.TYPE_TEXT_VARIATION_URI)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), 0); addView(name); addView(url) }
+        AlertDialog.Builder(this).setTitle(if (old == null) "Новый плейлист" else "Плейлист").setView(box)
+            .setPositiveButton(if (old == null) "Добавить" else "Сохранить") { _, _ ->
+                val link = url.text.toString().trim()
+                val id = old?.id ?: Sources.nextId(this)
+                val title = name.text.toString().trim().ifEmpty { old?.name ?: "Плейлист ${Sources.all(this).size + 1}" }
+                val source = Source(id, title, link, old?.epg ?: "")
+                if (old != null && link == old.url) { Sources.change(this, source); build() }
+                else if (link.isNotEmpty()) load(source)
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    /** puts the downloaded or opened list into the saved ones and switches to it */
+    private fun keep(source: Source) {
+        if (Sources.all(this).any { it.id == source.id }) Sources.change(this, source)
+        else Sources.store(this, Sources.all(this) + source)
+        Sources.use(this, source.id)
+        Epg.update(this, true)
+    }
+
+    private fun load(source: Source) {
         status = "Загружаю…"
         build()
         thread {
-            val result = runCatching { Playlist.save(applicationContext, Playlist.download(url)) }
+            val result = runCatching { Playlist.download(source.url) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 status = result.fold(
-                    { if (it > 0) { s.p.edit().putString("url", url).apply(); Epg.update(this, true); "Загружено каналов: $it" } else "В плейлисте нет каналов" },
+                    { val n = Playlist.save(this, source.id, it); if (n > 0) { keep(source); "Загружено каналов: $n" } else "В плейлисте нет каналов" },
                     { "Не загрузилось: ${it.javaClass.simpleName}" })
                 build()
             }
         }
     }
 
-    private fun askEpg() {
+    private fun askEpg(source: Source) {
         val input = EditText(this).apply {
             hint = "пусто — взять из плейлиста"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setText(s.epg)
+            setText(source.epg)
         }
         AlertDialog.Builder(this).setTitle("Ссылка на программу (XMLTV)").setView(input)
-            .setPositiveButton("Сохранить") { _, _ -> s.epg = input.text.toString().trim(); Epg.update(this, true); build() }
+            .setPositiveButton("Сохранить") { _, _ -> Sources.change(this, source.copy(epg = input.text.toString().trim())); Epg.update(this, true); build() }
             .setNegativeButton("Отмена", null).show()
     }
 
@@ -182,8 +228,9 @@ class SettingsActivity : Activity() {
         val uri = data?.data ?: return
         if (request != 1 || result != RESULT_OK) return
         status = runCatching {
-            val n = contentResolver.openInputStream(uri)!!.use { Playlist.save(this, Playlist.decode(it.readBytes())) }
-            if (n > 0) { s.p.edit().remove("url").apply(); Epg.update(this, true); "Загружено каналов: $n" } else "В файле нет каналов"
+            val id = Sources.nextId(this)
+            val n = contentResolver.openInputStream(uri)!!.use { Playlist.save(this, id, Playlist.decode(it.readBytes())) }
+            if (n > 0) { keep(Source(id, "Плейлист ${Sources.all(this).size + 1}", "", "")); "Загружено каналов: $n" } else "В файле нет каналов"
         }.getOrDefault("Файл не читается")
         build()
     }
