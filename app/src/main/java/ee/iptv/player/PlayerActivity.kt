@@ -2,6 +2,10 @@ package ee.iptv.player
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
+import android.graphics.drawable.ColorDrawable
+import android.view.ViewGroup
+import android.view.Window
 import android.content.res.ColorStateList
 import android.os.SystemClock
 import android.view.GestureDetector
@@ -169,6 +173,7 @@ class PlayerActivity : Activity() {
         super.onStart()
         if (Playback.list.isEmpty()) return
         val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         if (s.software) renderers.setMediaCodecSelector(MediaCodecSelector { mime, secure, tunneling ->
             MediaCodecUtil.getDecoderInfos(mime, secure, tunneling).sortedByDescending { it.softwareOnly }
         })
@@ -284,7 +289,13 @@ class PlayerActivity : Activity() {
         if (v != null && v.width > 0) parts.add("${v.width}×${v.height}")
         if (fps > 0f) parts.add("${fps.roundToInt()} fps")
         v?.sampleMimeType?.let { parts.add(it.substringAfter('/')) }
-        player?.audioFormat?.sampleMimeType?.let { parts.add(it.substringAfter('/')) }
+        val playing = player?.audioFormat?.sampleMimeType
+        if (playing != null) parts.add(playing.substringAfter('/'))
+        else if (player?.playbackState == Player.STATE_READY) {
+            val audio = player!!.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            parts.add(if (audio.isEmpty()) "в потоке нет звука"
+                else "звук ${audio[0].getTrackFormat(0).sampleMimeType?.substringAfter('/')} не поддерживается")
+        }
         meter?.let { parts.add("сеть %.1f Мбит/с".format(it.bitrateEstimate / 1_000_000f)) }
         if (s.afr) parts.add("экран ${windowManager.defaultDisplay.mode.refreshRate.roundToInt()} Гц")
         tech.text = parts.joinToString("  ·  ")
@@ -346,21 +357,73 @@ class PlayerActivity : Activity() {
             Toast.makeText(this, if (Epg.loading) "Программа ещё загружается" else "Для этого канала программы нет", Toast.LENGTH_LONG).show()
             return
         }
-        val day = SimpleDateFormat("EE d, HH:mm", Locale("ru"))
-        val rows = shows.map {
-            val mark = if (now >= it.start && now < it.stop) "▶  " else if (it.stop <= now && c.days > 0) "⟲  " else "     "
-            mark + day.format(Date(it.start * 1000)) + "   " + it.title
-        }.toTypedArray()
-        val dialog = AlertDialog.Builder(this).setTitle(c.name).setItems(rows) { _, i ->
+        val dialog = Dialog(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = box((0xF2 shl 24) or s.colors.panel)
+            setPadding(dp(14), dp(12), dp(14), dp(8))
+        }
+        box.addView(TextView(this).apply { text = c.name; textSize = (s.font + 3).toFloat(); setTextColor(-1); setPadding(dp(4), 0, 0, dp(10)) })
+        val list = ListView(this).apply {
+            divider = ColorDrawable(0)
+            dividerHeight = dp(4)
+            isVerticalScrollBarEnabled = false
+            selector = box(0x22FFFFFF).apply { setStroke(dp(2), s.colors.accent) }
+            setDrawSelectorOnTop(true)
+        }
+        val day = SimpleDateFormat("EEEE, d MMMM", Locale("ru"))
+        list.adapter = object : BaseAdapter() {
+            override fun getCount() = shows.size
+            override fun getItem(i: Int) = shows[i]
+            override fun getItemId(i: Int) = i.toLong()
+            override fun getView(i: Int, old: View?, parent: ViewGroup): View {
+                val show = shows[i]
+                val current = now >= show.start && now < show.stop
+                val past = show.stop <= now
+                val column = LinearLayout(this@PlayerActivity).apply { orientation = LinearLayout.VERTICAL }
+                fun line(t: String, size: Int, color: Int) = TextView(this@PlayerActivity).apply {
+                    text = t; textSize = size.toFloat(); setTextColor(color)
+                }
+                val date = day.format(Date(show.start * 1000))
+                if (i == 0 || day.format(Date(shows[i - 1].start * 1000)) != date)
+                    column.addView(line(date.replaceFirstChar { it.uppercase() }, s.font - 3, s.colors.accent).apply { setPadding(dp(4), dp(10), 0, dp(6)) })
+                val row = LinearLayout(this@PlayerActivity).apply {
+                    setPadding(dp(12), dp(9), dp(12), dp(9))
+                    background = box(if (current) 0x38FFFFFF else 0x12FFFFFF)
+                }
+                row.addView(line(clock(show.start), s.font - 2, s.colors.accent), LinearLayout.LayoutParams(dp((s.font - 2) * 4), -2))
+                val texts = LinearLayout(this@PlayerActivity).apply { orientation = LinearLayout.VERTICAL }
+                texts.addView(line(show.title, s.font - 1, if (past) 0xFFA9B7D0.toInt() else -1))
+                if (current && show.desc.isNotEmpty()) texts.addView(line(show.desc, s.font - 5, 0xFFC8D4EA.toInt()).apply { maxLines = 3 })
+                row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+                if (current) row.addView(line("▶", s.font - 2, s.colors.accent))
+                else if (past && c.days > 0) row.addView(line("⟲", s.font + 1, s.colors.accent))
+                column.addView(row)
+                return column
+            }
+        }
+        list.setOnItemClickListener { _, _, i, _ ->
             val show = shows[i]
             when {
-                show.start > now -> AlertDialog.Builder(this).setTitle(show.title).setMessage(show.desc.ifEmpty { "Ещё не началась" }).show()
-                show.stop > now -> live()
-                else -> seekTo(show.start)
+                show.start > now -> Toast.makeText(this, show.desc.ifEmpty { "Ещё не началась" }, Toast.LENGTH_LONG).show()
+                show.stop > now -> { dialog.dismiss(); live() }
+                else -> { dialog.dismiss(); seekTo(show.start) }
             }
-        }.create()
+        }
+        box.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(box)
         dialog.show()
-        dialog.listView.setSelection(shows.indexOfFirst { it.stop > now }.coerceAtLeast(0))
+        val screen = resources.displayMetrics
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(0))
+            val wide = screen.widthPixels > screen.heightPixels
+            setLayout(if (wide) screen.widthPixels * 55 / 100 else -1, -1)
+            setGravity(Gravity.END)
+            setDimAmount(0.25f)
+        }
+        list.setSelection(shows.indexOfFirst { it.stop > now }.coerceAtLeast(0))
+        list.requestFocus()
     }
 
     private fun tracks(type: Int, header: String) {
