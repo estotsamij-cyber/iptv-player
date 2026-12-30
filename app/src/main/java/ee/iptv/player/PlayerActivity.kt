@@ -501,8 +501,8 @@ class PlayerActivity : Activity() {
         // a sink that knows nothing about the TV takes plain PCM only, so the box's volume works on every channel
         val factory = object : DefaultRenderersFactory(this) {
             @Suppress("DEPRECATION")
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean, enableOffload: Boolean): AudioSink? =
-                if (s.direct) super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams, enableOffload)
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
+                if (s.direct) super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
                 else DefaultAudioSink.Builder().build()
         }
         val renderers = factory.setEnableDecoderFallback(true)
