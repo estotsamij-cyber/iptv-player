@@ -84,11 +84,16 @@ class PlayerActivity : Activity() {
     private val applySeek = Runnable { seeking = false; seekTo(target) }
     private val tick = object : Runnable {
         override fun run() {
+            stats()
             if (panel.visibility == View.VISIBLE) progress()
             view.postDelayed(this, 1000)
         }
     }
-    @Volatile private var fps = 0f
+    private var fps = 0f
+    private var lost = 0f
+    private var statAt = 0L
+    private var drawnBefore = 0
+    private var droppedBefore = 0
     private var lastFrame = 0L
     private val gaps = ArrayList<Long>()
 
@@ -482,6 +487,8 @@ class PlayerActivity : Activity() {
     private fun play(asHls: Boolean) {
         val p = player ?: return
         fps = 0f
+        lost = 0f
+        statAt = 0
         lastFrame = 0L
         synchronized(gaps) { gaps.clear() }
         since = 0
@@ -501,15 +508,38 @@ class PlayerActivity : Activity() {
     /** many streams do not declare a frame rate, so it is measured from the frames */
     private fun measure(timeUs: Long) {
         synchronized(gaps) {
-            if (fps > 0f) return
             val gap = timeUs - lastFrame
             lastFrame = timeUs
-            if (gap in 5_000L..100_000L) gaps.add(gap)
-            if (gaps.size < 60) return
-            val measured = 1_000_000f / gaps.sorted()[30]
-            fps = measured
+            if (gap in 5_000L..100_000L && gaps.size < 300) gaps.add(gap)
         }
-        runOnUiThread { if (s.afr) matchRate(fps); describe() }
+    }
+
+    /** every five seconds: the frame rate and how many frames the device fails to show */
+    private fun stats() {
+        val p = player ?: return
+        val c = p.videoDecoderCounters
+        if (!p.isPlaying || c == null) { statAt = 0; return }
+        c.ensureUpdated()
+        val t = SystemClock.elapsedRealtime()
+        if (statAt != 0L && t - statAt < 5000) return
+        val seconds = (t - statAt) / 1000f
+        val drawn = (c.renderedOutputBufferCount - drawnBefore) / seconds
+        val dropped = (c.droppedBufferCount - droppedBefore) / seconds
+        val median = synchronized(gaps) {
+            val m = if (gaps.size < 30) 0f else 1_000_000f / gaps.sorted()[gaps.size / 2]
+            gaps.clear()
+            m
+        }
+        val counted = statAt != 0L && drawn >= 0 && dropped >= 0
+        statAt = t
+        drawnBefore = c.renderedOutputBufferCount
+        droppedBefore = c.droppedBufferCount
+        if (!counted) return
+        lost = if (dropped >= 0.5f) dropped else 0f
+        // with frames missing the gaps between the shown ones say nothing about the stream
+        fps = if (lost > 0f) drawn + dropped else median
+        if (s.afr && lost == 0f && fps > 0f) matchRate(fps)
+        describe()
     }
 
     private fun matchRate(rate: Float) {
@@ -529,7 +559,8 @@ class PlayerActivity : Activity() {
         val v = player?.videoFormat
         val parts = ArrayList<String>()
         if (v != null && v.width > 0) parts.add("${v.width}×${v.height}")
-        if (fps > 0f) parts.add("${fps.roundToInt()} fps")
+        if (lost > 0f) parts.add("поток ≈${fps.roundToInt()} fps, выпадает ${lost.roundToInt()} в сек")
+        else if (fps > 0f) parts.add("${fps.roundToInt()} fps")
         v?.sampleMimeType?.let { parts.add(it.substringAfter('/')) }
         val playing = player?.audioFormat?.sampleMimeType
         if (playing != null) parts.add(playing.substringAfter('/'))
