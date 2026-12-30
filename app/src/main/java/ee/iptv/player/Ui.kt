@@ -24,6 +24,9 @@ val SKINS = listOf(
     Skin("Тёмно-бордовый", 0xFF300918.toInt(), 0x300918, 0xFFFF9DB0.toInt())
 )
 
+/** picture formats, in the order the button steps through them */
+val ASPECTS = listOf("Вписать", "Растянуть", "Обрезать", "16:9", "4:3")
+
 class Settings(context: Context) {
     val p = context.getSharedPreferences("app", Context.MODE_PRIVATE)
     var skin: Int get() = p.getInt("skin", 4); set(v) = p.edit().putInt("skin", v).apply()

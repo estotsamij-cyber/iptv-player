@@ -55,6 +55,9 @@ class PlayerActivity : Activity() {
     private var list: ListView? = null
     private var startAt = 0L
     private var forced = false
+    /** starts as the one from the settings, the panel button changes it until the player is closed */
+    private var aspect = 0
+    private lateinit var formatButton: TextView
     private var glass = 0
     private val portrait get() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     private var triedHls = false
@@ -105,16 +108,12 @@ class PlayerActivity : Activity() {
         if (Playback.list.isEmpty()) { finish(); return }
         s = Settings(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        aspect = (state?.getInt("aspect") ?: s.aspect).coerceIn(ASPECTS.indices)
         if (state == null) startAt = intent.getLongExtra("from", 0)
         index = (state?.getInt("index") ?: intent.getIntExtra("index", 0)).coerceIn(Playback.list.indices)
 
         view = PlayerView(this).apply {
             useController = false
-            resizeMode = when (s.aspect) {
-                1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-            }
         }
         glass = (((100 - s.see) * 255 / 100) shl 24) or s.colors.panel
         panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = box(glass); setPadding(dp(16), dp(12), dp(16), dp(12)) }
@@ -132,6 +131,10 @@ class PlayerActivity : Activity() {
         liveButton = add("● В эфир") { live() }
         add("Программа") { guide() }
         star = add("★") { s.toggleFavorite(Playback.list[index].url); describe() }
+        formatButton = add("") {
+            aspect = (aspect + 1) % ASPECTS.size
+            format()
+        }
         add("Звук") { tracks(C.TRACK_TYPE_AUDIO, "Звуковая дорожка") }
         add("Субтитры") { tracks(C.TRACK_TYPE_TEXT, "Субтитры") }
         next = TextView(this).apply { textSize = (s.font - 3).toFloat(); setTextColor(-1) }
@@ -198,12 +201,33 @@ class PlayerActivity : Activity() {
         panel.isClickable = true
         setContentView(root)
         arrange()
+        format()
+    }
+
+    private fun format() {
+        formatButton.text = "⤢ " + ASPECTS[aspect]
+        view.resizeMode = when (aspect) {
+            0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+        }
+        val box = view.parent as? View ?: return
+        if (box.width == 0 || box.height == 0) return
+        val ratio = when (aspect) { 3 -> 16f / 9; 4 -> 4f / 3; else -> 0f }
+        var w = -1
+        var h = -1
+        if (ratio > 0f) {
+            w = minOf(box.width, (box.height * ratio).toInt())
+            h = (w / ratio).toInt()
+        }
+        val p = view.layoutParams
+        if (p.width != w || p.height != h) { p.width = w; p.height = h; view.layoutParams = p }
     }
 
     /** left third of the picture is back, right third is forward */
     private fun side(e: MotionEvent) = when {
-        e.x < view.width / 3f -> -1
-        e.x > view.width * 2 / 3f -> 1
+        e.rawX < root.width / 3f -> -1
+        e.rawX > root.width * 2 / 3f -> 1
         else -> 0
     }
 
@@ -244,7 +268,10 @@ class PlayerActivity : Activity() {
         root.removeAllViews()
         list = null
         val screen = FrameLayout(this)
-        screen.addView(view, FrameLayout.LayoutParams(-1, -1))
+        screen.addView(view, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        // the black sides left by 4:3 and 16:9 answer to taps too
+        screen.setOnTouchListener { _, e -> swipes.onTouchEvent(e) }
+        screen.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.post { format() } }
         screen.addView(number, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
         // the small floating window shows the picture and nothing else
         if (small) {
@@ -427,6 +454,7 @@ class PlayerActivity : Activity() {
 
     override fun onSaveInstanceState(out: Bundle) {
         out.putInt("index", index)
+        out.putInt("aspect", aspect)
         super.onSaveInstanceState(out)
     }
 

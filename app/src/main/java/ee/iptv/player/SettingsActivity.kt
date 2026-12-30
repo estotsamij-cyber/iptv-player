@@ -60,7 +60,7 @@ class SettingsActivity : Activity() {
                 row("Чем играть", playerName()) { choosePlayer() }
                 row("Автофреймрейт", onOff(s.afr)) { s.afr = !s.afr }
                 row("Декодер", if (s.software) "Программный" else "Аппаратный") { s.software = !s.software }
-                row("Формат картинки", ASPECTS[s.aspect]) { s.aspect = (s.aspect + 1) % ASPECTS.size }
+                row("Формат картинки по умолчанию", ASPECTS[s.aspect]) { s.aspect = (s.aspect + 1) % ASPECTS.size }
                 row("Буфер", BUFFERS[s.buffer]) { s.buffer = (s.buffer + 1) % BUFFERS.size }
                 row("Перезапускать упавший канал", onOff(s.restart)) { s.restart = !s.restart }
                 note("Всё, кроме первой строки, действует во встроенном плеере.")
@@ -188,7 +188,6 @@ class SettingsActivity : Activity() {
     }
 
     private companion object {
-        val ASPECTS = listOf("Вписать", "Растянуть", "Обрезать по экрану")
         val BUFFERS = listOf("Средний", "Большой", "Маленький")
         val AWAY = listOf("окошко с видео", "только звук", "стоп")
         val SORTS = listOf("как в плейлисте", "по алфавиту", "по просмотрам")
