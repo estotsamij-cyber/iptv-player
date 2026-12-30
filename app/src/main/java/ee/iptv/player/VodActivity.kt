@@ -256,7 +256,8 @@ class VodActivity : Activity() {
     /** opens the film, or episode number i of the series */
     private fun load(i: Int) {
         if (series.isNotEmpty() && i !in series.indices) return
-        if (current != null && i != index) { save(); resume = 0 }
+        // another episode starts from its beginning, even if the previous one had not loaded yet
+        if (i != index) { save(); resume = 0 }
         view.removeCallbacks(count)
         view.removeCallbacks(applySeek)
         countdown = 0

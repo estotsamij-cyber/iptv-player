@@ -258,6 +258,7 @@ class MediaActivity : Activity() {
             return
         }
         if (screen.items.isEmpty()) { message("Ничего не нашлось"); return }
+        screen.busy = false
         val view = posters()
         val width = cellWidth()
         val adapter = object : BaseAdapter() {
@@ -323,6 +324,8 @@ class MediaActivity : Activity() {
         val request = item.optJSONObject("request")
         if (item.optString("type") == "category" && request != null) { push(Grid(item.optString("title"), request)); return }
         toast("Загружаю…")
+        val from = stack.last() as? Grid
+        from?.busy = false
         ask(flickRequest(item)) { push(Card(item, it)) }
     }
 
