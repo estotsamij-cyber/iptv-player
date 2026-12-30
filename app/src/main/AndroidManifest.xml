@@ -23,6 +23,11 @@
         <activity android:name=".SettingsActivity"/>
         <activity android:name=".GuideActivity"/>
         <activity android:name=".SearchActivity" android:windowSoftInputMode="stateVisible"/>
+        <activity android:name=".MediaActivity" android:windowSoftInputMode="stateHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
+        <activity android:name=".VodActivity" android:screenOrientation="fullUser"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"/>
         <service android:name=".Background" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
         <activity android:name=".PlayerActivity" android:screenOrientation="fullUser"
             android:supportsPictureInPicture="true" android:launchMode="singleTop"

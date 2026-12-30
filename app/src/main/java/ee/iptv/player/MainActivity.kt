@@ -67,6 +67,7 @@ class MainActivity : Activity() {
         if (wide) top.addView(TextView(this).apply { text = "IPTV"; textSize = (s.font + 2).toFloat(); setTextColor(-1) }, LinearLayout.LayoutParams(0, -2, 1f))
         else top.addView(groupButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
         top.addView(icon(R.drawable.ic_search, "Поиск") { search() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
+        if (wide) top.addView(icon(R.drawable.ic_media, "Медиатека") { media() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
         if (wide) top.addView(icon(R.drawable.ic_guide, "Телегид") { guide() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
         top.addView(icon(R.drawable.ic_settings, "Настройки") { openSettings() }, LinearLayout.LayoutParams(dp(46), dp(46)))
         // a phone held upright already has a clock right above
@@ -174,6 +175,7 @@ class MainActivity : Activity() {
         item(R.drawable.ic_tv, "Каналы", group != FAV) { if (group == FAV) select(ALL) else channels.smoothScrollToPosition(0) }
         item(R.drawable.ic_star, "Избранное", group == FAV) { select(FAV) }
         item(R.drawable.ic_guide, "Телегид", false) { guide() }
+        item(R.drawable.ic_media, "Медиатека", false) { media() }
     }
 
     /** the list of categories slides up from the bottom */
@@ -222,6 +224,8 @@ class MainActivity : Activity() {
         Playback.list = shown
         startActivity(Intent(this, GuideActivity::class.java))
     }
+
+    private fun media() = startActivity(Intent(this, MediaActivity::class.java))
 
     private fun search() = startActivity(Intent(this, SearchActivity::class.java))
 

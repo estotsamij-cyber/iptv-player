@@ -41,6 +41,9 @@ class Settings(context: Context) {
     var afr: Boolean get() = p.getBoolean("afr", false); set(v) = p.edit().putBoolean("afr", v).apply()
     /** Dolby goes to the TV untouched, where its volume often cannot be set from the box */
     var direct: Boolean get() = p.getBoolean("direct", false); set(v) = p.edit().putBoolean("direct", v).apply()
+    /** "portal::[key]https://…", the media library; empty when there is none */
+    var portal: String get() = p.getString("portal", "")!!; set(v) = p.edit().putString("portal", v).apply()
+    var quality: String get() = p.getString("mq", "best")!!; set(v) = p.edit().putString("mq", v).apply()
     var software: Boolean get() = p.getBoolean("software", false); set(v) = p.edit().putBoolean("software", v).apply()
     var aspect: Int get() = p.getInt("aspect", 0); set(v) = p.edit().putInt("aspect", v).apply()
     var buffer: Int get() = p.getInt("buffer", 0); set(v) = p.edit().putInt("buffer", v).apply()

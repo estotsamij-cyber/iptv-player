@@ -56,6 +56,7 @@ class SettingsActivity : Activity() {
                 }
                 row("➕ Добавить по ссылке", "") { askSource(null) }
                 row("➕ Добавить из файла", "") { pickFile() }
+                row("Ссылка медиатеки", if (Portal.parse(s.portal) == null) "" else "задана") { askPortal() }
                 if (active != null && active.url.isNotEmpty()) row("Обновить по ссылке", "") { load(active) }
                 val count = Playlist.channels(this).size
                 note(status.ifEmpty { if (count == 0) "Плейлиста пока нет" else "Каналов: $count. Нажми на играющий — переименовать, сменить ссылку или удалить." })
@@ -172,6 +173,24 @@ class SettingsActivity : Activity() {
                 else if (link.isNotEmpty()) load(source)
             }
             .setNegativeButton("Отмена", null).show()
+    }
+
+    /** the field starts empty: the saved link carries a key, which is not for showing on the TV */
+    private fun askPortal() {
+        val input = EditText(this).apply {
+            hint = "portal::[ключ]https://…"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Ссылка медиатеки").setView(input)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val link = input.text.toString().trim()
+                if (Portal.parse(link) != null) s.portal = link
+                else Toast.makeText(this, "Нужна ссылка вида portal::[ключ]https://…", Toast.LENGTH_LONG).show()
+                build()
+            }
+            .setNegativeButton("Отмена", null)
+        if (s.portal.isNotEmpty()) dialog.setNeutralButton("Убрать") { _, _ -> s.portal = ""; build() }
+        dialog.show()
     }
 
     /** puts the downloaded or opened list into the saved ones and switches to it */

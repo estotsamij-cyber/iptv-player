@@ -3,7 +3,6 @@ package ee.iptv.player
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
-import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import android.view.Window
@@ -28,12 +27,7 @@ import android.view.WindowManager
 import android.widget.*
 import androidx.media3.common.*
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -498,18 +492,7 @@ class PlayerActivity : Activity() {
             notice()
             return
         }
-        // a sink that knows nothing about the TV takes plain PCM only, so the box's volume works on every channel
-        val factory = object : DefaultRenderersFactory(this) {
-            @Suppress("DEPRECATION")
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
-                if (s.direct) super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
-                else DefaultAudioSink.Builder().build()
-        }
-        val renderers = factory.setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-        if (s.software) renderers.setMediaCodecSelector(MediaCodecSelector { mime, secure, tunneling ->
-            MediaCodecUtil.getDecoderInfos(mime, secure, tunneling).sortedByDescending { it.softwareOnly }
-        })
+        val renderers = renderers(this, s)
         val max = when (s.buffer) { 1 -> 90_000; 2 -> 15_000; else -> 50_000 }
         val min = when (s.buffer) { 1 -> 50_000; 2 -> 5_000; else -> 20_000 }
         val load = DefaultLoadControl.Builder().setBufferDurationsMs(min, max, 1_500, 3_000).build()
@@ -849,28 +832,7 @@ class PlayerActivity : Activity() {
         list.requestFocus()
     }
 
-    private fun tracks(type: Int, header: String) {
-        val p = player ?: return
-        val found = ArrayList<Pair<TrackGroup, Int>>()
-        val names = ArrayList<String>()
-        for (g in p.currentTracks.groups) {
-            if (g.type != type) continue
-            for (i in 0 until g.length) {
-                if (!g.isTrackSupported(i)) continue
-                val f = g.getTrackFormat(i)
-                found.add(g.mediaTrackGroup to i)
-                names.add(listOfNotNull(f.label, f.language, f.sampleMimeType?.substringAfter('/')).joinToString(" · ").ifEmpty { "Дорожка ${names.size + 1}" })
-            }
-        }
-        if (type == C.TRACK_TYPE_TEXT) names.add(0, "Выключить")
-        if (names.isEmpty()) { Toast.makeText(this, "Других дорожек нет", Toast.LENGTH_SHORT).show(); return }
-        AlertDialog.Builder(this).setTitle(header).setItems(names.toTypedArray()) { _, choice ->
-            val i = if (type == C.TRACK_TYPE_TEXT) choice - 1 else choice
-            val params = p.trackSelectionParameters.buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type, i < 0)
-            if (i >= 0) params.addOverride(TrackSelectionOverride(found[i].first, found[i].second))
-            p.trackSelectionParameters = params.build()
-        }.show()
-    }
+    private fun tracks(type: Int, header: String) { player?.let { chooseTracks(it, type, header) } }
 
     private fun showPanel(refresh: Boolean = true) {
         if (small) return
