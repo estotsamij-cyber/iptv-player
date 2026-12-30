@@ -248,5 +248,5 @@ class MainActivity : Activity() {
             .onFailure { Toast.makeText(this, "Плеер не открылся, выбери другой в настройках", Toast.LENGTH_LONG).show() }
     }
 
-    private companion object { const val ALL = "Все каналы"; const val FAV = "★ Избранное" }
+    private companion object { const val ALL = ALL_CHANNELS; const val FAV = FAVORITES }
 }

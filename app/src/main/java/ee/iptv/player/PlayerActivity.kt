@@ -53,6 +53,12 @@ class PlayerActivity : Activity() {
     private lateinit var clockView: TextClock
     private lateinit var fullButton: TextView
     private var list: ListView? = null
+    /** the channel or category list laid over the running picture */
+    private var drawer: LinearLayout? = null
+    private lateinit var stage: FrameLayout
+    private var drawerGroup = ""
+    private var pickingGroup = false
+    private var drawerList: ListView? = null
     private var startAt = 0L
     private var forced = false
     /** starts as the one from the settings, the panel button changes it until the player is closed */
@@ -131,7 +137,7 @@ class PlayerActivity : Activity() {
             buttons.addView(b, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
             return b
         }
-        channelsButton = add("Каналы") { finish() }
+        channelsButton = add("Каналы") { showChannels(watchedGroup()) }
         fullButton = add("⛶ Весь экран") { forced = true; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
         liveButton = add("● В эфир") { live() }
         add("Программа") { guide() }
@@ -195,6 +201,7 @@ class PlayerActivity : Activity() {
                 return true
             }
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (drawer != null) { closeDrawer(); return true }
                 if (portrait || skipping()) return true
                 if (panel.visibility == View.VISIBLE) hide.run() else showPanel()
                 return true
@@ -231,6 +238,110 @@ class PlayerActivity : Activity() {
         }
         val p = view.layoutParams
         if (p.width != w || p.height != h) { p.width = w; p.height = h; view.layoutParams = p }
+    }
+
+    /** the category the running channel was picked from */
+    private fun watchedGroup(): String {
+        val url = Playback.list[index].url
+        val saved = s.group.ifEmpty { ALL_CHANNELS }
+        return if (channelsIn(s, Playlist.channels(this), saved).any { it.url == url }) saved else Playback.list[index].group
+    }
+
+    private fun openDrawer(header: String, adapter: BaseAdapter, at: Int, click: (Int) -> Unit) {
+        panel.removeCallbacks(hide)
+        panel.animate().cancel()
+        panel.visibility = View.GONE
+        drawer?.let { stage.removeView(it) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = box((0xE6 shl 24) or s.colors.panel)
+            setPadding(dp(10), dp(10), dp(10), dp(6))
+            isClickable = true
+        }
+        box.addView(TextView(this).apply { text = header; textSize = (s.font + 1).toFloat(); setTextColor(-1); setPadding(dp(8), 0, 0, dp(8)) })
+        val items = ListView(this).apply {
+            divider = ColorDrawable(0)
+            dividerHeight = dp(5)
+            isVerticalScrollBarEnabled = false
+            selector = box(s.colors.accent and 0x00FFFFFF or 0x33000000).apply { setStroke(dp(2), s.colors.accent) }
+            setDrawSelectorOnTop(true)
+        }
+        items.adapter = adapter
+        items.setOnItemClickListener { _, _, i, _ -> click(i) }
+        box.addView(items, LinearLayout.LayoutParams(-1, 0, 1f))
+        stage.addView(box, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels * 42 / 100, -1, Gravity.START)
+            .apply { setMargins(dp(10), dp(10), 0, dp(10)) })
+        drawer = box
+        drawerList = items
+        items.setSelection(at.coerceAtLeast(0))
+        items.post { items.requestFocus(); items.setSelection(at.coerceAtLeast(0)) }
+    }
+
+    private fun showChannels(group: String) {
+        pickingGroup = false
+        drawerGroup = group
+        val found = channelsIn(s, Playlist.channels(this), group)
+        val url = Playback.list[index].url
+        val fav = s.favorites
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = found.size
+            override fun getItem(i: Int) = found[i]
+            override fun getItemId(i: Int) = i.toLong()
+            override fun getView(i: Int, old: View?, parent: ViewGroup): View {
+                val row = old as? ChannelRow ?: ChannelRow(this@PlayerActivity, s)
+                row.bind(i, found[i], found[i].url in fav, found[i].url == url)
+                return row
+            }
+        }
+        openDrawer(pretty(group), adapter, found.indexOfFirst { it.url == url }) { i ->
+            closeDrawer()
+            s.group = group
+            Playback.list = found
+            go(i)
+        }
+    }
+
+    private fun showGroups() {
+        val names = categories(Playlist.channels(this))
+        pickingGroup = true
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = names.size
+            override fun getItem(i: Int) = names[i]
+            override fun getItemId(i: Int) = i.toLong()
+            override fun getView(i: Int, old: View?, parent: ViewGroup): View {
+                val row = old as? TextView ?: TextView(this@PlayerActivity)
+                row.text = pretty(names[i])
+                row.textSize = s.font.toFloat()
+                row.setTextColor(-1)
+                row.setPadding(dp(14), dp(12), dp(14), dp(12))
+                row.background = box(if (names[i] == drawerGroup) s.colors.accent and 0x00FFFFFF or 0x40000000 else 0x14FFFFFF)
+                return row
+            }
+        }
+        openDrawer("Категории", adapter, names.indexOf(drawerGroup)) { i -> showChannels(names[i]) }
+    }
+
+    private fun closeDrawer() {
+        drawer?.let { stage.removeView(it) }
+        drawer = null
+        drawerList = null
+    }
+
+    /** left goes from channels to categories, right and back go the other way */
+    private fun drawerKey(e: KeyEvent): Boolean {
+        val code = e.keyCode
+        if (code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT && code != KeyEvent.KEYCODE_BACK)
+            return super.dispatchKeyEvent(e)
+        if (e.action != KeyEvent.ACTION_DOWN || e.repeatCount > 0) return true
+        if (pickingGroup) {
+            if (code != KeyEvent.KEYCODE_DPAD_LEFT) {
+                val names = categories(Playlist.channels(this))
+                val at = drawerList?.selectedItemPosition ?: -1
+                showChannels(if (code == KeyEvent.KEYCODE_DPAD_RIGHT) names.getOrNull(at) ?: drawerGroup else drawerGroup)
+            }
+        } else if (code == KeyEvent.KEYCODE_DPAD_LEFT) showGroups()
+        else closeDrawer()
+        return true
     }
 
     /** left third of the picture is back, right third is forward */
@@ -276,7 +387,10 @@ class PlayerActivity : Activity() {
         for (v in listOf(view, panel, number, clockView, skipped)) (v.parent as? ViewGroup)?.removeView(v)
         root.removeAllViews()
         list = null
+        drawer = null
+        drawerList = null
         val screen = FrameLayout(this)
+        stage = screen
         screen.addView(view, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         // the black sides left by 4:3 and 16:9 answer to taps too
         screen.setOnTouchListener { _, e -> swipes.onTouchEvent(e) }
@@ -745,7 +859,17 @@ class PlayerActivity : Activity() {
         panel.postDelayed(hide, 8000)
     }
 
+    private var swallowBack = false
+
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.keyCode == KeyEvent.KEYCODE_BACK && swallowBack) {
+            if (e.action == KeyEvent.ACTION_UP) swallowBack = false
+            return true
+        }
+        if (drawer != null) {
+            if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_DOWN) swallowBack = true
+            return drawerKey(e)
+        }
         val down = e.action == KeyEvent.ACTION_DOWN
         val visible = portrait || panel.visibility == View.VISIBLE
         val open = portrait || (visible && panel.hasFocus())
@@ -770,7 +894,7 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT ->
                 if (!open) {
                     if (down) {
-                        if (code == KeyEvent.KEYCODE_DPAD_LEFT && !visible) finish()
+                        if (code == KeyEvent.KEYCODE_DPAD_LEFT) showChannels(watchedGroup())
                         else { showPanel(); channelsButton.requestFocus() }
                     }
                     return true

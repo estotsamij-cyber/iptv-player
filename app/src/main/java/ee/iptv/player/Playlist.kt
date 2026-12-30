@@ -50,3 +50,22 @@ object Playlist {
 }
 
 object Playback { var list = listOf<Channel>() }
+
+const val ALL_CHANNELS = "Все каналы"
+const val FAVORITES = "★ Избранное"
+
+fun categories(all: List<Channel>) = listOf(FAVORITES, ALL_CHANNELS) + all.map { it.group }.distinct()
+
+/** channels of one category, in the order chosen in the settings */
+fun channelsIn(s: Settings, all: List<Channel>, group: String): List<Channel> {
+    val list = when (group) {
+        ALL_CHANNELS -> all
+        FAVORITES -> s.favorites.let { fav -> all.filter { it.url in fav } }
+        else -> all.filter { it.group == group }
+    }
+    return when (s.sort) {
+        1 -> list.sortedBy { it.name.lowercase() }
+        2 -> list.sortedByDescending { s.p.getInt("views:" + it.url, 0) }
+        else -> list
+    }
+}
