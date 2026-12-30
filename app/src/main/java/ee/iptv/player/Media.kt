@@ -8,9 +8,11 @@ import java.net.URL
 /** the video portal behind the media library; the link and its key live only in the app's settings */
 object Portal {
     private val LINK = Regex("\\[([^\\]]+)]\\s*(https?://\\S+)")
+    // some services give the key as [key:xxx]
+    private val KEY_PREFIX = Regex("^key\\s*:\\s*", RegexOption.IGNORE_CASE)
 
     /** key and address out of "portal::[key]https://host/api/v1/" */
-    fun parse(link: String): Pair<String, String>? = LINK.find(link)?.let { it.groupValues[1].trim() to it.groupValues[2] }
+    fun parse(link: String): Pair<String, String>? = LINK.find(link)?.let { it.groupValues[1].trim().replaceFirst(KEY_PREFIX, "") to it.groupValues[2] }
 
     /** what to show when the portal gives no categories: enough to compare, with the key cut out */
     fun explain(link: String, answer: JSONObject): String {
