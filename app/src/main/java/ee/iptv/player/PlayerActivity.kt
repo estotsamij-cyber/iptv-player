@@ -14,6 +14,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import android.os.Bundle
+import android.os.Build
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.util.Rational
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.Gravity
@@ -242,6 +246,13 @@ class PlayerActivity : Activity() {
         val screen = FrameLayout(this)
         screen.addView(view, FrameLayout.LayoutParams(-1, -1))
         screen.addView(number, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
+        // the small floating window shows the picture and nothing else
+        if (small) {
+            panel.visibility = View.GONE
+            number.visibility = View.GONE
+            root.addView(screen, LinearLayout.LayoutParams(-1, -1))
+            return
+        }
         screen.addView(skipped, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(24), 0, dp(24), 0) })
         panel.alpha = 1f
         panel.translationY = 0f
@@ -303,6 +314,17 @@ class PlayerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (Playback.list.isEmpty()) return
+        if (s.away == 1) { Background.control = ::remote; Background.start(this) }
+        else { Background.stop(this); Background.control = null }
+        player?.let {
+            // back from listening with the picture switched off
+            video(true)
+            view.removeCallbacks(tick)
+            view.post(tick)
+            describe()
+            notice()
+            return
+        }
         val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         if (s.software) renderers.setMediaCodecSelector(MediaCodecSelector { mime, secure, tunneling ->
@@ -313,7 +335,11 @@ class PlayerActivity : Activity() {
         val load = DefaultLoadControl.Builder().setBufferDurationsMs(min, max, 1_500, 3_000).build()
         val bandwidth = DefaultBandwidthMeter.Builder(this).build()
         meter = bandwidth
-        player = ExoPlayer.Builder(this, renderers).setLoadControl(load).setBandwidthMeter(bandwidth).build().also { p ->
+        player = ExoPlayer.Builder(this, renderers).setLoadControl(load).setBandwidthMeter(bandwidth)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build().also { p ->
             view.player = p
             p.setVideoFrameMetadataListener(VideoFrameMetadataListener { timeUs, _, _, _ -> measure(timeUs) })
             p.addListener(object : Player.Listener {
@@ -326,6 +352,7 @@ class PlayerActivity : Activity() {
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_READY) { retries = 0; describe() }
                 }
+                override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) { notice() }
                 override fun onIsPlayingChanged(playing: Boolean) {
                     val t = SystemClock.elapsedRealtime()
                     if (playing) since = t else if (since > 0) { played += t - since; since = 0 }
@@ -340,12 +367,62 @@ class PlayerActivity : Activity() {
     override fun onStop() {
         super.onStop()
         if (!::view.isInitialized) return
-        view.removeCallbacks(restart)
         view.removeCallbacks(jump)
-        view.removeCallbacks(applySeek)
         view.removeCallbacks(tick)
-        player?.release()
+        // sound only: the player stays, just the picture is not decoded
+        if (s.away == 1 && !isFinishing && !isChangingConfigurations && player?.playWhenReady == true) video(false)
+        else release()
+    }
+
+    override fun onDestroy() {
+        if (::view.isInitialized) release()
+        super.onDestroy()
+    }
+
+    private fun release() {
+        view.removeCallbacks(restart)
+        view.removeCallbacks(applySeek)
+        val p = player ?: return
         player = null
+        p.release()
+        Background.control = null
+        Background.stop(this)
+    }
+
+    private fun video(on: Boolean) {
+        val p = player ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !on).build()
+    }
+
+    /** buttons in the notification and on the lock screen */
+    private fun remote(action: String) {
+        when (action) {
+            "play" -> player?.play()
+            "pause" -> player?.pause()
+            "next" -> go(index + 1)
+            "prev" -> go(index - 1)
+            "stop" -> { release(); finish() }
+        }
+    }
+
+    private fun notice() {
+        if (s.away == 1) Background.show(Playback.list[index].name, player?.playWhenReady != false)
+    }
+
+    private val small get() = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 26 || s.away != 0 || player == null) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+    }
+
+    override fun onPictureInPictureModeChanged(inside: Boolean, config: Configuration) {
+        super.onPictureInPictureModeChanged(inside, config)
+        if (!::root.isInitialized) return
+        arrange()
+        describe()
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -367,6 +444,7 @@ class PlayerActivity : Activity() {
         from = 0
         play(false)
         showPanel()
+        notice()
         list?.let {
             (it.adapter as BaseAdapter).notifyDataSetChanged()
             if (index < it.firstVisiblePosition || index >= it.lastVisiblePosition) it.setSelection((index - 1).coerceAtLeast(0))
@@ -586,6 +664,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun showPanel(refresh: Boolean = true) {
+        if (small) return
         if (refresh) describe()
         panel.animate().cancel()
         if (panel.visibility != View.VISIBLE) {

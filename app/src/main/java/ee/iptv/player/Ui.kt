@@ -32,6 +32,8 @@ class Settings(context: Context) {
     var clock: Boolean get() = p.getBoolean("clock", true); set(v) = p.edit().putBoolean("clock", v).apply()
     /** seconds skipped by a double tap or one press on the seek bar */
     var step: Int get() = p.getInt("step", 10); set(v) = p.edit().putInt("step", v).apply()
+    /** leaving the player: 0 small window, 1 sound only, 2 stop */
+    var away: Int get() = p.getInt("away", 0); set(v) = p.edit().putInt("away", v).apply()
     var sort: Int get() = p.getInt("sort", 0); set(v) = p.edit().putInt("sort", v).apply()
     var afr: Boolean get() = p.getBoolean("afr", false); set(v) = p.edit().putBoolean("afr", v).apply()
     var software: Boolean get() = p.getBoolean("software", false); set(v) = p.edit().putBoolean("software", v).apply()

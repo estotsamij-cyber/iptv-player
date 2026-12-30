@@ -71,6 +71,7 @@ class SettingsActivity : Activity() {
                 row("Прозрачность панелей в плеере", "${s.see}%") { s.see = (s.see + 10) % 80 }
                 row("Часы", onOff(s.clock)) { s.clock = !s.clock }
                 row("Шаг перемотки", "${s.step} сек") { s.step = if (s.step >= 50) 10 else s.step + 10 }
+                row("При сворачивании", AWAY[s.away]) { s.away = (s.away + 1) % AWAY.size }
                 row("Сортировка каналов", SORTS[s.sort]) { s.sort = (s.sort + 1) % SORTS.size }
                 note("Долгое нажатие на канал (или удержать OK) — в избранное.\nВ плеере: двойной тап слева или справа — перемотка, смахнуть влево/вправо или ▲▼ — каналы, OK — панель, цифры — номер канала.")
             }
@@ -189,6 +190,7 @@ class SettingsActivity : Activity() {
     private companion object {
         val ASPECTS = listOf("Вписать", "Растянуть", "Обрезать по экрану")
         val BUFFERS = listOf("Средний", "Большой", "Маленький")
+        val AWAY = listOf("окошко с видео", "только звук", "стоп")
         val SORTS = listOf("как в плейлисте", "по алфавиту", "по просмотрам")
     }
 }
