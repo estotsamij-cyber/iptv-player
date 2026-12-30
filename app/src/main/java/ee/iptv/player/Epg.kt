@@ -18,6 +18,8 @@ import kotlin.concurrent.thread
 
 data class Show(val start: Long, val stop: Long, val title: String, val desc: String)
 
+data class Hit(val channel: Channel, val show: Show)
+
 /** XMLTV guide kept in SQLite, so that even a huge file does not sit in memory */
 object Epg {
     var status = ""
@@ -68,6 +70,38 @@ object Epg {
             while (it.moveToNext()) out.add(Show(it.getLong(0), it.getLong(1), it.getString(2), it.getString(3)))
         }
         return out
+    }
+
+    /**
+     * Looks for programmes by title: what is on right now, and past ones that the channel's archive
+     * still keeps. Call from the main thread; the returned function does the slow part.
+     */
+    fun searcher(c: Context): ((String) -> List<Hit>)? {
+        val d = open(c) ?: return null
+        val byId = HashMap<String, ArrayList<Channel>>()
+        for (channel in Playlist.channels(c).distinctBy { it.url }) {
+            val id = key(channel)
+            if (id.isNotEmpty()) byId.getOrPut(id) { ArrayList() }.add(channel)
+        }
+        fun plain(t: String) = t.lowercase().replace('ё', 'е')
+        return { text ->
+            val wanted = plain(text)
+            val now = System.currentTimeMillis() / 1000
+            val found = ArrayList<Hit>()
+            // the database compares only Latin letters regardless of case, so titles are matched here
+            d.rawQuery("SELECT ch, start, stop, title, descr FROM p WHERE start<=?", arrayOf("$now")).use {
+                while (it.moveToNext()) {
+                    val title = it.getString(3)
+                    if (!plain(title).contains(wanted)) continue
+                    val show = Show(it.getLong(1), it.getLong(2), title, it.getString(4))
+                    for (channel in byId[it.getString(0)] ?: continue) {
+                        val kept = channel.days > 0 && show.start >= now - channel.days * 86400L
+                        if (show.stop > now || kept) found.add(Hit(channel, show))
+                    }
+                }
+            }
+            found.sortedWith(compareByDescending<Hit> { it.show.stop > now }.thenByDescending { it.show.start }).take(200)
+        }
     }
 
     fun update(context: Context, force: Boolean) {

@@ -22,7 +22,6 @@ class MainActivity : Activity() {
     private var all = listOf<Channel>()
     private var shown = listOf<Channel>()
     private var group = ALL
-    private var query = ""
     private var askedOnce = false
     private lateinit var channels: ListView
     private lateinit var groupBox: LinearLayout
@@ -65,7 +64,7 @@ class MainActivity : Activity() {
             lively()
         }
         groupButton = button("", s) { pickGroup() }.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; textSize = (s.font + 1).toFloat() }
-        if (wide) top.addView(TextView(this).apply { text = query.ifEmpty { "IPTV" }; textSize = (s.font + 2).toFloat(); setTextColor(-1) }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (wide) top.addView(TextView(this).apply { text = "IPTV"; textSize = (s.font + 2).toFloat(); setTextColor(-1) }, LinearLayout.LayoutParams(0, -2, 1f))
         else top.addView(groupButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
         top.addView(icon(R.drawable.ic_search, "Поиск") { search() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
         if (wide) top.addView(icon(R.drawable.ic_guide, "Телегид") { guide() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
@@ -126,12 +125,11 @@ class MainActivity : Activity() {
             groupBox.addView(b, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
         }
         if (focusedGroup >= 0) groupBox.getChildAt(focusedGroup)?.requestFocus()
-        groupButton.text = (if (query.isNotEmpty()) "Поиск: $query" else pretty(group)) + "  ▾"
+        groupButton.text = pretty(group) + "  ▾"
         buildNav()
 
         val fav = s.favorites
         var list = when {
-            query.isNotEmpty() -> all.filter { it.name.contains(query, ignoreCase = true) }
             group == FAV -> all.filter { it.url in fav }
             group == ALL -> all
             else -> all.filter { it.group == group }
@@ -154,7 +152,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun select(name: String) { group = name; s.group = name; query = ""; refresh() }
+    private fun select(name: String) { group = name; s.group = name; refresh() }
 
     private fun buildNav() {
         navBox.removeAllViews()
@@ -225,13 +223,7 @@ class MainActivity : Activity() {
         startActivity(Intent(this, GuideActivity::class.java))
     }
 
-    private fun search() {
-        val input = EditText(this).apply { setText(query); setSingleLine() }
-        AlertDialog.Builder(this).setTitle("Поиск канала").setView(input)
-            .setPositiveButton("Найти") { _, _ -> query = input.text.toString().trim(); build() }
-            .setNegativeButton("Сбросить") { _, _ -> query = ""; build() }
-            .show()
-    }
+    private fun search() = startActivity(Intent(this, SearchActivity::class.java))
 
     private fun open(i: Int) {
         val c = shown[i]
