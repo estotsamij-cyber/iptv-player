@@ -153,6 +153,10 @@ class PlayerActivity : Activity() {
                     val show = shown ?: return
                     if (!fromUser) return
                     target = show.start + value
+                    if (target < moment()) {
+                        target = minOf(target, System.currentTimeMillis() / 1000 - 30)
+                        bar.progress = (target - show.start).toInt()
+                    }
                     seeking = true
                     times.text = "Перемотка на ${clock(target)}"
                     view.removeCallbacks(applySeek)
@@ -601,6 +605,7 @@ class PlayerActivity : Activity() {
         val mode = if (from == 0L) "эфир" else "архив, сейчас на ${clock(at)}"
         if (show != null) {
             seek.max = (show.stop - show.start).toInt()
+            seek.keyProgressIncrement = s.step
             seek.progress = (at - show.start).toInt()
             times.text = "${clock(show.start)} – ${clock(show.stop)}  ·  $mode" + if (c.days > 0) "  ·  архив ${c.days} дн." else ""
         } else times.text = mode
@@ -742,7 +747,8 @@ class PlayerActivity : Activity() {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
-        val open = portrait || panel.visibility == View.VISIBLE
+        val visible = portrait || panel.visibility == View.VISIBLE
+        val open = portrait || (visible && panel.hasFocus())
         val code = e.keyCode
         if (code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
             if (down && typed.length < 5) {
@@ -760,11 +766,11 @@ class PlayerActivity : Activity() {
             // with the panel open, up and down move between the seek bar and the buttons
             KeyEvent.KEYCODE_DPAD_UP -> if (!open) { if (down) go(index + 1); return true } else keep()
             KeyEvent.KEYCODE_DPAD_DOWN -> if (!open) { if (down) go(index - 1); return true } else keep()
-            KeyEvent.KEYCODE_BACK -> if (open && !portrait) { if (!down) hide.run(); return true }
+            KeyEvent.KEYCODE_BACK -> if (visible && !portrait) { if (!down) hide.run(); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT ->
                 if (!open) {
                     if (down) {
-                        if (code == KeyEvent.KEYCODE_DPAD_LEFT) finish()
+                        if (code == KeyEvent.KEYCODE_DPAD_LEFT && !visible) finish()
                         else { showPanel(); channelsButton.requestFocus() }
                     }
                     return true
