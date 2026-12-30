@@ -52,6 +52,9 @@ class SettingsActivity : Activity() {
                 }
                 val count = Playlist.channels(this).size
                 note(status.ifEmpty { if (count == 0) "Плейлиста пока нет" else "Каналов: $count" })
+                row("Своя ссылка на программу", if (s.epg.isEmpty()) "из плейлиста" else "задана") { askEpg() }
+                row("Обновить программу передач", "") { Epg.update(this, true) }
+                note(Epg.status)
             }
             1 -> {
                 row("Чем играть", playerName()) { choosePlayer() }
@@ -68,7 +71,7 @@ class SettingsActivity : Activity() {
                 row("Прозрачность панелей в плеере", "${s.see}%") { s.see = (s.see + 10) % 80 }
                 row("Часы", onOff(s.clock)) { s.clock = !s.clock }
                 row("Сортировка каналов", SORTS[s.sort]) { s.sort = (s.sort + 1) % SORTS.size }
-                note("Долгое нажатие на канал (или удержать OK) — в избранное.\nВ плеере: OK — панель, ▲▼ — каналы, цифры — номер канала.")
+                note("Долгое нажатие на канал (или удержать OK) — в избранное.\nВ плеере: смахнуть влево/вправо или ▲▼ — каналы, OK — панель, цифры — номер канала.")
             }
         }
         setContentView(root)
@@ -138,11 +141,32 @@ class SettingsActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 status = result.fold(
-                    { if (it > 0) { s.p.edit().putString("url", url).apply(); "Загружено каналов: $it" } else "В плейлисте нет каналов" },
+                    { if (it > 0) { s.p.edit().putString("url", url).apply(); Epg.update(this, true); "Загружено каналов: $it" } else "В плейлисте нет каналов" },
                     { "Не загрузилось: ${it.javaClass.simpleName}" })
                 build()
             }
         }
+    }
+
+    private fun askEpg() {
+        val input = EditText(this).apply {
+            hint = "пусто — взять из плейлиста"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(s.epg)
+        }
+        AlertDialog.Builder(this).setTitle("Ссылка на программу (XMLTV)").setView(input)
+            .setPositiveButton("Сохранить") { _, _ -> s.epg = input.text.toString().trim(); Epg.update(this, true); build() }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Epg.onChange = { if (tab == 0 && !isFinishing) build() }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Epg.onChange = null
     }
 
     private fun pickFile() {
@@ -156,7 +180,7 @@ class SettingsActivity : Activity() {
         if (request != 1 || result != RESULT_OK) return
         status = runCatching {
             val n = contentResolver.openInputStream(uri)!!.use { Playlist.save(this, Playlist.decode(it.readBytes())) }
-            if (n > 0) { s.p.edit().remove("url").apply(); "Загружено каналов: $n" } else "В файле нет каналов"
+            if (n > 0) { s.p.edit().remove("url").apply(); Epg.update(this, true); "Загружено каналов: $n" } else "В файле нет каналов"
         }.getOrDefault("Файл не читается")
         build()
     }

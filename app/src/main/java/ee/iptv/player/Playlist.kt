@@ -15,7 +15,12 @@ object Playlist {
     fun channels(c: Context): List<Channel> {
         val f = file(c)
         if (!f.exists()) return emptyList()
-        if (stamp != f.lastModified()) { loaded = M3u.parse(f.readText()); stamp = f.lastModified() }
+        if (stamp != f.lastModified()) {
+            val text = f.readText()
+            loaded = M3u.parse(text)
+            stamp = f.lastModified()
+            Settings(c).p.edit().putString("epgFromList", M3u.epgUrl(text)).apply()
+        }
         return loaded
     }
 
@@ -38,6 +43,7 @@ object Playlist {
             file(c).writeText(text)
             loaded = list
             stamp = file(c).lastModified()
+            Settings(c).p.edit().putString("epgFromList", M3u.epgUrl(text)).apply()
         }
         return list.size
     }

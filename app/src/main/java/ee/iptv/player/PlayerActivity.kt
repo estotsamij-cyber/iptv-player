@@ -2,6 +2,13 @@ package ee.iptv.player
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.res.ColorStateList
+import android.os.SystemClock
+import android.view.GestureDetector
+import android.view.MotionEvent
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
@@ -35,6 +42,26 @@ class PlayerActivity : Activity() {
     private var triedHls = false
     private var retries = 0
     private var typed = ""
+    private lateinit var seek: SeekBar
+    private lateinit var next: TextView
+    private lateinit var times: TextView
+    private lateinit var liveButton: TextView
+    private lateinit var channelsButton: TextView
+    private lateinit var swipes: GestureDetector
+    /** 0 while watching live, otherwise the moment in the archive playback began from */
+    private var from = 0L
+    private var since = 0L
+    private var played = 0L
+    private var shown: Show? = null
+    private var target = 0L
+    private var seeking = false
+    private val applySeek = Runnable { seeking = false; seekTo(target) }
+    private val tick = object : Runnable {
+        override fun run() {
+            if (panel.visibility == View.VISIBLE) progress()
+            view.postDelayed(this, 1000)
+        }
+    }
     @Volatile private var fps = 0f
     private var lastFrame = 0L
     private val gaps = ArrayList<Long>()
@@ -78,13 +105,37 @@ class PlayerActivity : Activity() {
             buttons.addView(b, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
             return b
         }
-        add("◀") { go(index - 1) }
-        add("▶") { go(index + 1) }
-        add("Каналы") { finish() }
+        channelsButton = add("Каналы") { finish() }
+        liveButton = add("● В эфир") { live() }
+        add("Программа") { guide() }
         star = add("★") { s.toggleFavorite(Playback.list[index].url); describe() }
         add("Звук") { tracks(C.TRACK_TYPE_AUDIO, "Звуковая дорожка") }
         add("Субтитры") { tracks(C.TRACK_TYPE_TEXT, "Субтитры") }
+        next = TextView(this).apply { textSize = (s.font - 3).toFloat(); setTextColor(-1) }
+        times = TextView(this).apply { textSize = (s.font - 5).toFloat(); setTextColor(0xFFC8D4EA.toInt()) }
+        seek = SeekBar(this).apply {
+            progressTintList = ColorStateList.valueOf(s.colors.accent)
+            thumbTintList = ColorStateList.valueOf(s.colors.accent)
+            keyProgressIncrement = 30
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    val show = shown ?: return
+                    if (!fromUser) return
+                    target = show.start + value
+                    seeking = true
+                    times.text = "Перемотка на ${clock(target)}"
+                    view.removeCallbacks(applySeek)
+                    view.postDelayed(applySeek, 700)
+                    keep()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) { panel.removeCallbacks(hide) }
+                override fun onStopTrackingTouch(bar: SeekBar) { keep() }
+            })
+        }
         panel.addView(title)
+        panel.addView(next)
+        panel.addView(seek, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        panel.addView(times)
         panel.addView(tech)
         panel.addView(HorizontalScrollView(this).apply { addView(buttons); setPadding(0, dp(8), 0, 0) })
 
@@ -96,7 +147,21 @@ class PlayerActivity : Activity() {
         if (s.clock) root.addView(TextClock(this).apply {
             format24Hour = "HH:mm"; format12Hour = "HH:mm"; textSize = (s.font + 6).toFloat(); setTextColor(-1); setShadowLayer(6f, 0f, 0f, -0x1000000)
         }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(16), dp(20), 0) })
-        view.setOnClickListener { if (panel.visibility == View.VISIBLE) hide.run() else showPanel() }
+        swipes = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (panel.visibility == View.VISIBLE) hide.run() else showPanel()
+                return true
+            }
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                val dx = e2.x - (e1 ?: return false).x
+                if (abs(dx) < dp(80) || abs(dx) < abs(e2.y - e1.y) * 1.5f) return false
+                go(if (dx < 0) index + 1 else index - 1)
+                return true
+            }
+        })
+        view.setOnTouchListener { _, e -> swipes.onTouchEvent(e) }
+        panel.isClickable = true
         setContentView(root)
     }
 
@@ -125,9 +190,14 @@ class PlayerActivity : Activity() {
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_READY) { retries = 0; describe() }
                 }
+                override fun onIsPlayingChanged(playing: Boolean) {
+                    val t = SystemClock.elapsedRealtime()
+                    if (playing) since = t else if (since > 0) { played += t - since; since = 0 }
+                }
             })
         }
         go(index)
+        view.post(tick)
     }
 
     override fun onStop() {
@@ -135,6 +205,8 @@ class PlayerActivity : Activity() {
         if (!::view.isInitialized) return
         view.removeCallbacks(restart)
         view.removeCallbacks(jump)
+        view.removeCallbacks(applySeek)
+        view.removeCallbacks(tick)
         player?.release()
         player = null
     }
@@ -153,6 +225,9 @@ class PlayerActivity : Activity() {
         triedHls = false
         retries = 0
         view.removeCallbacks(restart)
+        view.removeCallbacks(applySeek)
+        seeking = false
+        from = 0
         play(false)
         showPanel()
     }
@@ -162,7 +237,13 @@ class PlayerActivity : Activity() {
         fps = 0f
         lastFrame = 0L
         synchronized(gaps) { gaps.clear() }
-        val item = MediaItem.Builder().setUri(Playback.list[index].url)
+        since = 0
+        played = 0
+        val c = Playback.list[index]
+        val now = System.currentTimeMillis() / 1000
+        val url = if (from == 0L) c.url else M3u.archiveUrl(c, from, now,
+            ((Epg.now(this, c, from)?.stop ?: (from + 3600)) - from).coerceAtLeast(60))
+        val item = MediaItem.Builder().setUri(url)
         if (asHls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         p.setMediaItem(item.build())
         p.prepare()
@@ -196,7 +277,7 @@ class PlayerActivity : Activity() {
 
     private fun describe() {
         val c = Playback.list[index]
-        title.text = "${index + 1}.  ${c.name}" + if (c.url in s.favorites) "  ★" else ""
+        progress()
         star.text = if (c.url in s.favorites) "★ убрать" else "★ в избранное"
         val v = player?.videoFormat
         val parts = ArrayList<String>()
@@ -207,6 +288,79 @@ class PlayerActivity : Activity() {
         meter?.let { parts.add("сеть %.1f Мбит/с".format(it.bitrateEstimate / 1_000_000f)) }
         if (s.afr) parts.add("экран ${windowManager.defaultDisplay.mode.refreshRate.roundToInt()} Гц")
         tech.text = parts.joinToString("  ·  ")
+    }
+
+    /** the moment of broadcast that is on screen right now */
+    private fun moment(): Long {
+        val now = System.currentTimeMillis() / 1000
+        if (from == 0L) return now
+        val running = if (since > 0) SystemClock.elapsedRealtime() - since else 0
+        return minOf(now, from + (played + running) / 1000)
+    }
+
+    private fun clock(t: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t * 1000))
+
+    private fun progress() {
+        val c = Playback.list[index]
+        val at = moment()
+        val show = Epg.now(this, c, at)
+        shown = show
+        val star = if (c.url in s.favorites) "  ★" else ""
+        title.text = "${index + 1}.  ${c.name}$star" + (show?.let { "  ·  ${it.title}" } ?: "")
+        val after = show?.let { Epg.now(this, c, it.stop) }
+        next.text = after?.let { "Далее ${clock(it.start)}  ${it.title}" } ?: ""
+        next.visibility = if (after == null) View.GONE else View.VISIBLE
+        seek.visibility = if (show == null) View.GONE else View.VISIBLE
+        times.visibility = if (show == null && from == 0L) View.GONE else View.VISIBLE
+        liveButton.visibility = if (from == 0L) View.GONE else View.VISIBLE
+        if (seeking) return
+        val mode = if (from == 0L) "эфир" else "архив, сейчас на ${clock(at)}"
+        if (show != null) {
+            seek.max = (show.stop - show.start).toInt()
+            seek.progress = (at - show.start).toInt()
+            times.text = "${clock(show.start)} – ${clock(show.stop)}  ·  $mode" + if (c.days > 0) "  ·  архив ${c.days} дн." else ""
+        } else times.text = mode
+    }
+
+    private fun live() {
+        from = 0
+        play(false)
+    }
+
+    private fun seekTo(t: Long) {
+        val c = Playback.list[index]
+        val now = System.currentTimeMillis() / 1000
+        when {
+            t > now - 30 -> live()
+            c.days <= 0 -> { Toast.makeText(this, "У этого канала нет архива", Toast.LENGTH_SHORT).show(); progress() }
+            t < now - c.days * 86400L -> { Toast.makeText(this, "Так далеко архив не хранится", Toast.LENGTH_SHORT).show(); progress() }
+            else -> { from = t; triedHls = false; play(false) }
+        }
+    }
+
+    private fun guide() {
+        val c = Playback.list[index]
+        val now = System.currentTimeMillis() / 1000
+        val shows = Epg.list(this, c, now - maxOf(c.days, 0) * 86400L - 3600)
+        if (shows.isEmpty()) {
+            Toast.makeText(this, if (Epg.loading) "Программа ещё загружается" else "Для этого канала программы нет", Toast.LENGTH_LONG).show()
+            return
+        }
+        val day = SimpleDateFormat("EE d, HH:mm", Locale("ru"))
+        val rows = shows.map {
+            val mark = if (now >= it.start && now < it.stop) "▶  " else if (it.stop <= now && c.days > 0) "⟲  " else "     "
+            mark + day.format(Date(it.start * 1000)) + "   " + it.title
+        }.toTypedArray()
+        val dialog = AlertDialog.Builder(this).setTitle(c.name).setItems(rows) { _, i ->
+            val show = shows[i]
+            when {
+                show.start > now -> AlertDialog.Builder(this).setTitle(show.title).setMessage(show.desc.ifEmpty { "Ещё не началась" }).show()
+                show.stop > now -> live()
+                else -> seekTo(show.start)
+            }
+        }.create()
+        dialog.show()
+        dialog.listView.setSelection(shows.indexOfFirst { it.stop > now }.coerceAtLeast(0))
     }
 
     private fun tracks(type: Int, header: String) {
@@ -246,7 +400,7 @@ class PlayerActivity : Activity() {
 
     private fun keep() {
         panel.removeCallbacks(hide)
-        panel.postDelayed(hide, 6000)
+        panel.postDelayed(hide, 8000)
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
@@ -264,14 +418,17 @@ class PlayerActivity : Activity() {
             return true
         }
         when (code) {
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { if (down) go(index + 1); return true }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { if (down) go(index - 1); return true }
+            KeyEvent.KEYCODE_CHANNEL_UP -> { if (down) go(index + 1); return true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> { if (down) go(index - 1); return true }
+            // with the panel open, up and down move between the seek bar and the buttons
+            KeyEvent.KEYCODE_DPAD_UP -> if (!open) { if (down) go(index + 1); return true } else keep()
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (!open) { if (down) go(index - 1); return true } else keep()
             KeyEvent.KEYCODE_BACK -> if (open) { if (!down) hide.run(); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT ->
                 if (!open) {
                     if (down) {
                         if (code == KeyEvent.KEYCODE_DPAD_LEFT) finish()
-                        else { showPanel(); (star.parent as LinearLayout).getChildAt(2).requestFocus() }
+                        else { showPanel(); channelsButton.requestFocus() }
                     }
                     return true
                 } else keep()

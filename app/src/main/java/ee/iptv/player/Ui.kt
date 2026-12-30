@@ -39,6 +39,7 @@ class Settings(context: Context) {
     /** empty means the built-in player, otherwise a package name */
     var external: String get() = p.getString("external", "")!!; set(v) = p.edit().putString("external", v).apply()
     var group: String get() = p.getString("group", "")!!; set(v) = p.edit().putString("group", v).apply()
+    var epg: String get() = p.getString("epg", "")!!; set(v) = p.edit().putString("epg", v).apply()
     var last: String get() = p.getString("last", "")!!; set(v) = p.edit().putString("last", v).apply()
     var favorites: Set<String>
         get() = p.getStringSet("fav", emptySet())!!.toSet()

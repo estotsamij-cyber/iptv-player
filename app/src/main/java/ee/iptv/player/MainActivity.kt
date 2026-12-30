@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -37,6 +38,13 @@ class MainActivity : Activity() {
         all = Playlist.channels(this)
         build()
         if (all.isEmpty() && !askedOnce) { askedOnce = true; openSettings() }
+        Epg.onChange = { if (!Epg.loading) (channels.adapter as? BaseAdapter)?.notifyDataSetChanged() }
+        if (all.isNotEmpty()) Epg.update(this, false)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Epg.onChange = null
     }
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
@@ -137,6 +145,9 @@ class MainActivity : Activity() {
         private val logo = ImageView(context).apply { setPadding(dp(4), dp(4), dp(4), dp(4)) }
         private val name = TextView(context).apply { setTextColor(-1); maxLines = 2 }
         private val sub = TextView(context).apply { setTextColor(0xFFA9B7D0.toInt()); maxLines = 1 }
+        private val bar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progressTintList = ColorStateList.valueOf(s.colors.accent)
+        }
         private val star = TextView(context).apply { setTextColor(s.colors.accent); textSize = 20f }
 
         init {
@@ -150,6 +161,7 @@ class MainActivity : Activity() {
             val texts = LinearLayout(context).apply { orientation = VERTICAL }
             texts.addView(name)
             texts.addView(sub)
+            texts.addView(bar, LayoutParams(-1, dp(6)).apply { topMargin = dp(2) })
             addView(texts, LayoutParams(0, -2, 1f))
             addView(star)
         }
@@ -157,7 +169,10 @@ class MainActivity : Activity() {
         fun bind(i: Int, c: Channel, favorite: Boolean) {
             name.text = c.name
             name.textSize = s.font.toFloat()
-            sub.text = "${i + 1}  ·  ${c.group}"
+            val show = Epg.now(context, c)
+            sub.text = "${i + 1}  ·  ${show?.title ?: c.group}"
+            bar.visibility = if (show == null) View.GONE else View.VISIBLE
+            if (show != null) bar.progress = ((System.currentTimeMillis() / 1000 - show.start) * 100 / (show.stop - show.start).coerceAtLeast(1)).toInt()
             sub.textSize = (s.font - 5).toFloat()
             star.text = if (favorite) "★" else ""
             initials.text = c.name.filter { it.isLetterOrDigit() }.take(2).uppercase()
