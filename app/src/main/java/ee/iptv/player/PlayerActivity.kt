@@ -103,7 +103,25 @@ class PlayerActivity : Activity() {
     private var lastFrame = 0L
     private val gaps = ArrayList<Long>()
 
+    /** true only after OK: until then the bar is just a caption and the remote keeps zapping */
+    private var inPanel = false
+
+    /** Android hands focus to a bar that appears on its own, so it has to be shut out */
+    private fun leavePanel() {
+        inPanel = false
+        panel.descendantFocusability = if (portrait) ViewGroup.FOCUS_AFTER_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        if (!portrait) panel.clearFocus()
+    }
+
+    private fun enterPanel() {
+        inPanel = true
+        panel.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        showPanel()
+        channelsButton.requestFocus()
+    }
+
     private val hide = Runnable {
+        if (!portrait) leavePanel()
         if (!portrait) panel.animate().alpha(0f).translationY(dp(40).toFloat()).setDuration(220).withEndAction { panel.visibility = View.GONE }.start()
     }
     private val jump = Runnable {
@@ -250,6 +268,7 @@ class PlayerActivity : Activity() {
     private fun openDrawer(header: String, adapter: BaseAdapter, at: Int, click: (Int) -> Unit) {
         panel.removeCallbacks(hide)
         panel.animate().cancel()
+        leavePanel()
         panel.visibility = View.GONE
         drawer?.let { stage.removeView(it) }
         val box = LinearLayout(this).apply {
@@ -404,6 +423,7 @@ class PlayerActivity : Activity() {
             return
         }
         screen.addView(skipped, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(24), 0, dp(24), 0) })
+        leavePanel()
         panel.alpha = 1f
         panel.translationY = 0f
         panel.visibility = View.VISIBLE
@@ -594,6 +614,7 @@ class PlayerActivity : Activity() {
         seeking = false
         from = 0
         play(false)
+        leavePanel()
         showPanel()
         notice()
         list?.let {
@@ -872,7 +893,7 @@ class PlayerActivity : Activity() {
         }
         val down = e.action == KeyEvent.ACTION_DOWN
         val visible = portrait || panel.visibility == View.VISIBLE
-        val open = portrait || (visible && panel.hasFocus())
+        val open = portrait || (visible && inPanel)
         val code = e.keyCode
         if (code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
             if (down && typed.length < 5) {
@@ -895,7 +916,7 @@ class PlayerActivity : Activity() {
                 if (!open) {
                     if (down) {
                         if (code == KeyEvent.KEYCODE_DPAD_LEFT) showChannels(watchedGroup())
-                        else { showPanel(); channelsButton.requestFocus() }
+                        else enterPanel()
                     }
                     return true
                 } else keep()
