@@ -10,7 +10,14 @@ object Portal {
     private val LINK = Regex("\\[([^\\]]+)]\\s*(https?://\\S+)")
 
     /** key and address out of "portal::[key]https://host/api/v1/" */
-    fun parse(link: String): Pair<String, String>? = LINK.find(link)?.let { it.groupValues[1] to it.groupValues[2] }
+    fun parse(link: String): Pair<String, String>? = LINK.find(link)?.let { it.groupValues[1].trim() to it.groupValues[2] }
+
+    /** what to show when the portal gives no categories: enough to compare, with the key cut out */
+    fun explain(link: String, answer: JSONObject): String {
+        val (key, address) = parse(link) ?: return ""
+        val text = answer.toString().replace("\\/", "/").replace(key, "***")
+        return "Портал ответил без категорий.\n\nАдрес: $address\nКлюч: ${key.length} симв., кончается на «${key.takeLast(3)}»\n\nОтвет:\n${text.take(600)}"
+    }
 
     fun call(link: String, request: JSONObject): JSONObject {
         val (key, address) = parse(link) ?: error("no portal link")

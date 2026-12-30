@@ -174,7 +174,12 @@ class MediaActivity : Activity() {
         val root = home
         if (root == null) {
             message("Загружаю…")
-            ask(JSONObject(), { message("Портал не отвечает", "Ещё раз") { render() } }) { home = it; render() }
+            val link = s.portal
+            ask(JSONObject(), { message("Портал не отвечает", "Ещё раз") { render() } }) {
+                if (it.optJSONArray("items").objects().isEmpty())
+                    message(Portal.explain(link, it), "Исправить ссылку") { startActivity(Intent(this, SettingsActivity::class.java)) }
+                else { home = it; render() }
+            }
             return
         }
         val categories = root.optJSONArray("items").objects()
