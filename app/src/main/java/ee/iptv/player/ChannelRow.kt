@@ -41,6 +41,11 @@ class ChannelRow(context: Context, private val s: Settings) : LinearLayout(conte
         progressBackgroundTintList = ColorStateList.valueOf(0x33FFFFFF)
     }
     private val star = text(16, s.colors.accent)
+    /** shown on channels that can be played back: the arrow and how many days are kept */
+    private val archive = text(s.font - 7, s.colors.accent).apply {
+        setPadding(context.dp(5), 0, context.dp(5), 0)
+        background = context.box(0x22FFFFFF)
+    }
 
     init {
         gravity = Gravity.CENTER_VERTICAL
@@ -52,6 +57,7 @@ class ChannelRow(context: Context, private val s: Settings) : LinearLayout(conte
         val texts = LinearLayout(context).apply { orientation = VERTICAL }
         val head = LinearLayout(context)
         head.addView(name, LayoutParams(0, -2, 1f))
+        head.addView(archive, LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
         head.addView(star, LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
         head.addView(until, LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
         texts.addView(head)
@@ -69,6 +75,8 @@ class ChannelRow(context: Context, private val s: Settings) : LinearLayout(conte
         bar.visibility = if (show == null) View.INVISIBLE else View.VISIBLE
         if (show != null) bar.progress = ((System.currentTimeMillis() / 1000 - show.start) * 100 / (show.stop - show.start).coerceAtLeast(1)).toInt()
         star.text = if (favorite) "★" else ""
+        archive.visibility = if (c.days > 0) View.VISIBLE else View.GONE
+        archive.text = "↺ ${c.days} дн"
         initials.text = c.name.filter { it.isLetterOrDigit() }.take(2).uppercase()
         initials.background = context.box(BADGES[(c.name.hashCode() and 0x7fffffff) % BADGES.size])
         logo.dispose()
