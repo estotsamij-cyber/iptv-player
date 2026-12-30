@@ -62,6 +62,11 @@ class PlayerActivity : Activity() {
     private lateinit var liveButton: TextView
     private lateinit var channelsButton: TextView
     private lateinit var swipes: GestureDetector
+    private lateinit var skipped: TextView
+    private var skipSide = 0
+    private var skipTotal = 0L
+    private var skippedAt = 0L
+    private val hideSkipped = Runnable { skipped.visibility = View.GONE }
     /** 0 while watching live, otherwise the moment in the archive playback began from */
     private var from = 0L
     private var since = 0L
@@ -130,7 +135,7 @@ class PlayerActivity : Activity() {
         seek = SeekBar(this).apply {
             progressTintList = ColorStateList.valueOf(s.colors.accent)
             thumbTintList = ColorStateList.valueOf(s.colors.accent)
-            keyProgressIncrement = 30
+            keyProgressIncrement = s.step
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                     val show = shown ?: return
@@ -154,14 +159,27 @@ class PlayerActivity : Activity() {
         panel.addView(HorizontalScrollView(this).apply { addView(buttons); setPadding(0, dp(8), 0, 0) })
 
         number = TextView(this).apply { textSize = 42f; setTextColor(-1); background = box(glass); setPadding(dp(20), dp(8), dp(20), dp(8)); visibility = View.GONE }
+        skipped = TextView(this).apply {
+            textSize = (s.font + 6).toFloat(); setTextColor(-1); background = box(0x99000000.toInt())
+            setPadding(dp(18), dp(10), dp(18), dp(10)); visibility = View.GONE
+        }
         clockView = TextClock(this).apply {
             format24Hour = "HH:mm"; format12Hour = "HH:mm"; textSize = (s.font + 6).toFloat(); setTextColor(-1); setShadowLayer(6f, 0f, 0f, -0x1000000)
         }
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         swipes = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
+            // further quick taps on the same side keep adding steps
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                if (portrait) return true
+                if (skipping() && side(e) == skipSide) skip(skipSide)
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (side(e) != 0) skip(side(e))
+                return true
+            }
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (portrait || skipping()) return true
                 if (panel.visibility == View.VISIBLE) hide.run() else showPanel()
                 return true
             }
@@ -178,16 +196,53 @@ class PlayerActivity : Activity() {
         arrange()
     }
 
+    /** left third of the picture is back, right third is forward */
+    private fun side(e: MotionEvent) = when {
+        e.x < view.width / 3f -> -1
+        e.x > view.width * 2 / 3f -> 1
+        else -> 0
+    }
+
+    private fun skipping() = SystemClock.elapsedRealtime() - skippedAt < 800
+
+    private fun skip(direction: Int) {
+        val c = Playback.list[index]
+        val now = System.currentTimeMillis() / 1000
+        if (c.days <= 0) { Toast.makeText(this, "У этого канала нет архива", Toast.LENGTH_SHORT).show(); return }
+        if (direction > 0 && from == 0L && !seeking) { Toast.makeText(this, "Это прямой эфир, вперёд некуда", Toast.LENGTH_SHORT).show(); return }
+        if (!skipping() || direction != skipSide) skipTotal = 0
+        skipSide = direction
+        skippedAt = SystemClock.elapsedRealtime()
+        skipTotal += s.step
+        var to = (if (seeking) target else moment()) + direction * s.step
+        // the archive has nothing from the last half a minute yet
+        if (direction < 0) to = minOf(to, now - 30)
+        target = to
+        seeking = true
+        view.removeCallbacks(applySeek)
+        view.postDelayed(applySeek, 700)
+        shown?.let { seek.progress = (to - it.start).toInt() }
+        times.text = "Перемотка на ${clock(minOf(to, now))}"
+        skipped.text = if (direction < 0) "⏪  $skipTotal сек" else "$skipTotal сек  ⏩"
+        (skipped.layoutParams as FrameLayout.LayoutParams).gravity =
+            Gravity.CENTER_VERTICAL or (if (direction < 0) Gravity.START else Gravity.END)
+        skipped.requestLayout()
+        skipped.visibility = View.VISIBLE
+        skipped.removeCallbacks(hideSkipped)
+        skipped.postDelayed(hideSkipped, 900)
+    }
+
     /** upright: video on top, the channel list under it; sideways: video fills the screen */
     private fun arrange() {
         panel.removeCallbacks(hide)
         panel.animate().cancel()
-        for (v in listOf(view, panel, number, clockView)) (v.parent as? ViewGroup)?.removeView(v)
+        for (v in listOf(view, panel, number, clockView, skipped)) (v.parent as? ViewGroup)?.removeView(v)
         root.removeAllViews()
         list = null
         val screen = FrameLayout(this)
         screen.addView(view, FrameLayout.LayoutParams(-1, -1))
         screen.addView(number, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
+        screen.addView(skipped, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(24), 0, dp(24), 0) })
         panel.alpha = 1f
         panel.translationY = 0f
         panel.visibility = View.VISIBLE
@@ -423,7 +478,7 @@ class PlayerActivity : Activity() {
         val c = Playback.list[index]
         val now = System.currentTimeMillis() / 1000
         when {
-            t > now - 30 -> live()
+            t > now - 25 -> live()
             c.days <= 0 -> { Toast.makeText(this, "У этого канала нет архива", Toast.LENGTH_SHORT).show(); progress() }
             t < now - c.days * 86400L -> { Toast.makeText(this, "Так далеко архив не хранится", Toast.LENGTH_SHORT).show(); progress() }
             else -> { from = t; triedHls = false; play(false) }
