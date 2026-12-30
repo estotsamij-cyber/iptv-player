@@ -39,7 +39,9 @@ class PlayerActivity : Activity() {
     private var lastFrame = 0L
     private val gaps = ArrayList<Long>()
 
-    private val hide = Runnable { panel.visibility = View.GONE }
+    private val hide = Runnable {
+        panel.animate().alpha(0f).translationY(dp(40).toFloat()).setDuration(220).withEndAction { panel.visibility = View.GONE }.start()
+    }
     private val jump = Runnable {
         val n = typed.toIntOrNull()
         typed = ""
@@ -232,7 +234,13 @@ class PlayerActivity : Activity() {
 
     private fun showPanel(refresh: Boolean = true) {
         if (refresh) describe()
-        panel.visibility = View.VISIBLE
+        panel.animate().cancel()
+        if (panel.visibility != View.VISIBLE) {
+            panel.alpha = 0f
+            panel.translationY = dp(40).toFloat()
+            panel.visibility = View.VISIBLE
+        }
+        panel.animate().alpha(1f).translationY(0f).setDuration(220).withEndAction(null).start()
         keep()
     }
 

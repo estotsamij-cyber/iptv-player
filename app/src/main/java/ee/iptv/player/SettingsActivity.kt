@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
+import android.view.Gravity
 import android.widget.*
 import kotlin.concurrent.thread
 
@@ -27,14 +28,17 @@ class SettingsActivity : Activity() {
     }
 
     private fun build(focusRow: Int = -1) {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(s.colors.bg); setPadding(dp(10), dp(10), dp(10), 0) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = background(s); setPadding(dp(12), dp(12), dp(12), 0) }
         val tabs = LinearLayout(this)
         listOf("Плейлист", "Изображение", "Интерфейс").forEachIndexed { i, name ->
             val b = button(name, s, i == tab) { tab = i; build() }
-            b.textSize = (s.font - 2).toFloat()
-            tabs.addView(b, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+            b.textSize = (s.font - 4).toFloat()
+            b.gravity = Gravity.CENTER
+            b.maxLines = 1
+            b.setPadding(dp(4), dp(12), dp(4), dp(12))
+            tabs.addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
         }
-        root.addView(HorizontalScrollView(this).apply { addView(tabs) })
+        root.addView(tabs)
         rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(12)) }
         root.addView(ScrollView(this).apply { addView(rows) })
 
@@ -68,14 +72,27 @@ class SettingsActivity : Activity() {
             }
         }
         setContentView(root)
+        if (focusRow < 0) { rows.alpha = 0f; rows.animate().alpha(1f).setDuration(220).start() }
         if (focusRow >= 0) rows.getChildAt(focusRow)?.requestFocus() else tabs.getChildAt(tab).requestFocus()
     }
 
     private fun row(name: String, value: String, click: () -> Unit) {
         val at = rows.childCount
-        val label = if (value.isEmpty()) name else "$name:  $value"
-        rows.addView(button(label, s) { click(); if (!isFinishing) build(at) },
-            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        val card = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            isClickable = true
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = focusable(0x1CFFFFFF, s.colors.accent)
+            setOnClickListener { click(); if (!isFinishing) build(at) }
+            lively(1.02f)
+        }
+        fun text(t: String, color: Int) = TextView(this).apply {
+            text = t; textSize = (s.font - 1).toFloat(); setTextColor(textColors(color)); isDuplicateParentStateEnabled = true
+        }
+        card.addView(text(name, -1), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(10) })
+        card.addView(text(value.ifEmpty { "›" }, s.colors.accent))
+        rows.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
     }
 
     private fun note(text: String) = rows.addView(TextView(this).apply {

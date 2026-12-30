@@ -2,14 +2,19 @@ package ee.iptv.player
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import coil.dispose
+import coil.load
 
 class MainActivity : Activity() {
     private lateinit var s: Settings
@@ -38,11 +43,11 @@ class MainActivity : Activity() {
 
     private fun build() {
         val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(s.colors.bg); setPadding(dp(8), dp(8), dp(8), 0) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = background(s); setPadding(dp(12), dp(12), dp(12), 0); clipChildren = false }
 
         val top = LinearLayout(this)
-        top.addView(button("Поиск" + (if (query.isEmpty()) "" else ": $query"), s) { search() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
-        top.addView(button("Настройки", s) { openSettings() })
+        top.addView(button("🔍  " + query.ifEmpty { "Поиск канала" }, s) { search() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        top.addView(button("⚙", s) { openSettings() })
         if (s.clock) top.addView(TextClock(this).apply {
             format24Hour = "HH:mm"; format12Hour = "HH:mm"; textSize = (s.font + 4).toFloat(); setTextColor(-1); setPadding(dp(12), dp(6), dp(4), 0)
         })
@@ -51,11 +56,14 @@ class MainActivity : Activity() {
         groupBox = LinearLayout(this).apply { orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
         channels = ListView(this).apply {
             divider = ColorDrawable(0)
-            dividerHeight = dp(6)
+            dividerHeight = dp(8)
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(16))
             selector = ColorDrawable(0)
             itemsCanFocus = false
         }
-        channels.selector = box(s.colors.accent and 0x00FFFFFF or 0x66000000)
+        channels.selector = box(s.colors.accent and 0x00FFFFFF or 0x33000000).apply { setStroke(dp(2), s.colors.accent) }
         channels.setDrawSelectorOnTop(true)
         channels.setOnItemClickListener { _, _, i, _ -> open(i) }
         channels.setOnItemLongClickListener { _, _, i, _ ->
@@ -109,17 +117,57 @@ class MainActivity : Activity() {
         if (s.sort == 1) list = list.sortedBy { it.name.lowercase() }
         if (s.sort == 2) list = list.sortedByDescending { s.p.getInt("views:" + it.url, 0) }
         shown = list
+        channels.alpha = 0f
+        channels.translationY = dp(16).toFloat()
+        channels.animate().alpha(1f).translationY(0f).setDuration(220).start()
         channels.adapter = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(i: Int) = shown[i]
             override fun getItemId(i: Int) = i.toLong()
             override fun getView(i: Int, old: View?, parent: ViewGroup): View {
-                val row = old as? TextView ?: TextView(this@MainActivity).apply { setPadding(dp(14), dp(12), dp(14), dp(12)) }
-                row.textSize = s.font.toFloat()
-                row.setTextColor(-1)
-                row.background = box(0x1EFFFFFF)
-                row.text = "${i + 1}.  ${shown[i].name}" + if (shown[i].url in fav) "  ★" else ""
+                val row = old as? Row ?: Row(this@MainActivity)
+                row.bind(i, shown[i], shown[i].url in fav)
                 return row
+            }
+        }
+    }
+
+    private inner class Row(context: Context) : LinearLayout(context) {
+        private val initials = TextView(context).apply { gravity = Gravity.CENTER; setTextColor(-1); textSize = 16f; typeface = Typeface.DEFAULT_BOLD }
+        private val logo = ImageView(context).apply { setPadding(dp(4), dp(4), dp(4), dp(4)) }
+        private val name = TextView(context).apply { setTextColor(-1); maxLines = 2 }
+        private val sub = TextView(context).apply { setTextColor(0xFFA9B7D0.toInt()); maxLines = 1 }
+        private val star = TextView(context).apply { setTextColor(s.colors.accent); textSize = 20f }
+
+        init {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(10), dp(14), dp(10))
+            background = box(0x1CFFFFFF)
+            val badge = FrameLayout(context)
+            badge.addView(initials, FrameLayout.LayoutParams(-1, -1))
+            badge.addView(logo, FrameLayout.LayoutParams(-1, -1))
+            addView(badge, LayoutParams(dp(64), dp(46)).apply { marginEnd = dp(12) })
+            val texts = LinearLayout(context).apply { orientation = VERTICAL }
+            texts.addView(name)
+            texts.addView(sub)
+            addView(texts, LayoutParams(0, -2, 1f))
+            addView(star)
+        }
+
+        fun bind(i: Int, c: Channel, favorite: Boolean) {
+            name.text = c.name
+            name.textSize = s.font.toFloat()
+            sub.text = "${i + 1}  ·  ${c.group}"
+            sub.textSize = (s.font - 5).toFloat()
+            star.text = if (favorite) "★" else ""
+            initials.text = c.name.filter { it.isLetterOrDigit() }.take(2).uppercase()
+            initials.background = box(BADGES[(c.name.hashCode() and 0x7fffffff) % BADGES.size])
+            initials.visibility = View.VISIBLE
+            logo.dispose()
+            logo.setImageDrawable(null)
+            if (c.logo.isNotEmpty()) logo.load(c.logo) {
+                crossfade(true)
+                listener(onSuccess = { _, _ -> initials.background = box(0x26FFFFFF); initials.text = "" })
             }
         }
     }
@@ -138,6 +186,7 @@ class MainActivity : Activity() {
         if (s.external.isEmpty()) {
             Playback.list = shown
             startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", i))
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
             return
         }
         s.p.edit().putInt("views:" + c.url, s.p.getInt("views:" + c.url, 0) + 1).apply()
@@ -146,5 +195,7 @@ class MainActivity : Activity() {
             .onFailure { Toast.makeText(this, "Плеер не открылся, выбери другой в настройках", Toast.LENGTH_LONG).show() }
     }
 
-    private companion object { const val ALL = "Все каналы"; const val FAV = "★ Избранное" }
+    private companion object { const val ALL = "Все каналы"; const val FAV = "★ Избранное"
+        val BADGES = intArrayOf(0xFF2F6FE0.toInt(), 0xFFB8542A.toInt(), 0xFF21896A.toInt(), 0xFFA8243C.toInt(), 0xFF6D4A92.toInt(), 0xFF2E7D32.toInt())
+    }
 }

@@ -1,10 +1,15 @@
 package ee.iptv.player
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.animation.StateListAnimator
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
+import android.view.View
 import android.widget.TextView
 
 data class Skin(val name: String, val bg: Int, val panel: Int, val accent: Int)
@@ -45,7 +50,7 @@ class Settings(context: Context) {
 
 fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-fun Context.box(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(10).toFloat() }
+fun Context.box(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat() }
 
 /** background that lights up under the remote's focus or a finger */
 fun Context.focusable(normal: Int, accent: Int) = StateListDrawable().apply {
@@ -58,6 +63,27 @@ fun textColors(accented: Int = -1) = ColorStateList(
     arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_pressed), intArrayOf()),
     intArrayOf(0xFF08101C.toInt(), 0xFF08101C.toInt(), accented))
 
+fun Context.background(s: Settings) = GradientDrawable(
+    GradientDrawable.Orientation.TL_BR, intArrayOf(lighten(s.colors.bg, 0.12f), s.colors.bg, lighten(s.colors.bg, -0.45f)))
+
+fun lighten(c: Int, by: Float): Int {
+    fun ch(v: Int) = (if (by >= 0) v + (255 - v) * by else v * (1 + by)).toInt()
+    return Color.rgb(ch(Color.red(c)), ch(Color.green(c)), ch(Color.blue(c)))
+}
+
+/** grows a little while focused or pressed, so the remote cursor is easy to follow */
+fun View.lively(scale: Float = 1.04f) {
+    val animator = StateListAnimator()
+    fun to(v: Float) = AnimatorSet().apply {
+        playTogether(ObjectAnimator.ofFloat(this@lively, "scaleX", v), ObjectAnimator.ofFloat(this@lively, "scaleY", v))
+        duration = 140
+    }
+    animator.addState(intArrayOf(android.R.attr.state_pressed), to(0.97f))
+    animator.addState(intArrayOf(android.R.attr.state_focused), to(scale))
+    animator.addState(intArrayOf(), to(1f))
+    stateListAnimator = animator
+}
+
 fun Context.button(label: String, s: Settings, active: Boolean = false, click: () -> Unit) = TextView(this).apply {
     text = label
     textSize = s.font.toFloat()
@@ -68,4 +94,5 @@ fun Context.button(label: String, s: Settings, active: Boolean = false, click: (
     background = focusable(if (active) s.colors.accent else 0x22FFFFFF, s.colors.accent)
     setTextColor(textColors(if (active) 0xFF08101C.toInt() else -1))
     setOnClickListener { click() }
+    lively()
 }
