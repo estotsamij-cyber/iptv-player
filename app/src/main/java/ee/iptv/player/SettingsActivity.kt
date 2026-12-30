@@ -60,6 +60,7 @@ class SettingsActivity : Activity() {
                 row("Чем играть", playerName()) { choosePlayer() }
                 row("Автофреймрейт", onOff(s.afr)) { s.afr = !s.afr }
                 row("Декодер", if (s.software) "Программный" else "Аппаратный") { s.software = !s.software }
+                row("Звук Dolby (AC3)", if (s.direct) "Напрямую на телевизор" else "Раскодировать в плеере") { s.direct = !s.direct }
                 row("Формат картинки по умолчанию", ASPECTS[s.aspect]) { s.aspect = (s.aspect + 1) % ASPECTS.size }
                 row("Буфер", BUFFERS[s.buffer]) { s.buffer = (s.buffer + 1) % BUFFERS.size }
                 row("Перезапускать упавший канал", onOff(s.restart)) { s.restart = !s.restart }

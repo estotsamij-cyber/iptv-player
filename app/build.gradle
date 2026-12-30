@@ -2,7 +2,7 @@ plugins { id "com.android.application"; id "org.jetbrains.kotlin.android" }
 android {
     namespace "ee.iptv.player"
     compileSdk 34
-    defaultConfig { applicationId "ee.iptv.player"; minSdk 23; targetSdk 34; versionCode 13; versionName "0.13" }
+    defaultConfig { applicationId "ee.iptv.player"; minSdk 23; targetSdk 34; versionCode 14; versionName "0.14" }
     def key = new File(System.getProperty("user.home"), "keys/iptv.jks")
     if (key.exists()) signingConfigs { debug { storeFile key; storePassword "android"; keyAlias "iptv"; keyPassword "android" } }
     compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

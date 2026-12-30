@@ -3,6 +3,7 @@ package ee.iptv.player
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import android.view.Window
@@ -29,6 +30,8 @@ import androidx.media3.common.*
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
@@ -495,7 +498,14 @@ class PlayerActivity : Activity() {
             notice()
             return
         }
-        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        // a sink that knows nothing about the TV takes plain PCM only, so the box's volume works on every channel
+        val factory = object : DefaultRenderersFactory(this) {
+            @Suppress("DEPRECATION")
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean, enableOffload: Boolean): AudioSink? =
+                if (s.direct) super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams, enableOffload)
+                else DefaultAudioSink.Builder().build()
+        }
+        val renderers = factory.setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         if (s.software) renderers.setMediaCodecSelector(MediaCodecSelector { mime, secure, tunneling ->
             MediaCodecUtil.getDecoderInfos(mime, secure, tunneling).sortedByDescending { it.softwareOnly }

@@ -39,6 +39,8 @@ class Settings(context: Context) {
     var away: Int get() = p.getInt("away", 0); set(v) = p.edit().putInt("away", v).apply()
     var sort: Int get() = p.getInt("sort", 0); set(v) = p.edit().putInt("sort", v).apply()
     var afr: Boolean get() = p.getBoolean("afr", false); set(v) = p.edit().putBoolean("afr", v).apply()
+    /** Dolby goes to the TV untouched, where its volume often cannot be set from the box */
+    var direct: Boolean get() = p.getBoolean("direct", false); set(v) = p.edit().putBoolean("direct", v).apply()
     var software: Boolean get() = p.getBoolean("software", false); set(v) = p.edit().putBoolean("software", v).apply()
     var aspect: Int get() = p.getInt("aspect", 0); set(v) = p.edit().putInt("aspect", v).apply()
     var buffer: Int get() = p.getInt("buffer", 0); set(v) = p.edit().putInt("buffer", v).apply()
