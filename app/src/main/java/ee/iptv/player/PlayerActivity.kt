@@ -14,6 +14,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import android.os.Bundle
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -43,6 +45,14 @@ class PlayerActivity : Activity() {
     private lateinit var number: TextView
     private lateinit var star: TextView
     private var index = 0
+    private lateinit var root: LinearLayout
+    private lateinit var clockView: TextClock
+    private lateinit var fullButton: TextView
+    private var list: ListView? = null
+    private var startAt = 0L
+    private var forced = false
+    private var glass = 0
+    private val portrait get() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     private var triedHls = false
     private var retries = 0
     private var typed = ""
@@ -71,7 +81,7 @@ class PlayerActivity : Activity() {
     private val gaps = ArrayList<Long>()
 
     private val hide = Runnable {
-        panel.animate().alpha(0f).translationY(dp(40).toFloat()).setDuration(220).withEndAction { panel.visibility = View.GONE }.start()
+        if (!portrait) panel.animate().alpha(0f).translationY(dp(40).toFloat()).setDuration(220).withEndAction { panel.visibility = View.GONE }.start()
     }
     private val jump = Runnable {
         val n = typed.toIntOrNull()
@@ -86,8 +96,7 @@ class PlayerActivity : Activity() {
         if (Playback.list.isEmpty()) { finish(); return }
         s = Settings(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        if (state == null) startAt = intent.getLongExtra("from", 0)
         index = (state?.getInt("index") ?: intent.getIntExtra("index", 0)).coerceIn(Playback.list.indices)
 
         view = PlayerView(this).apply {
@@ -98,7 +107,7 @@ class PlayerActivity : Activity() {
                 else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
             }
         }
-        val glass = (((100 - s.see) * 255 / 100) shl 24) or s.colors.panel
+        glass = (((100 - s.see) * 255 / 100) shl 24) or s.colors.panel
         panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = box(glass); setPadding(dp(16), dp(12), dp(16), dp(12)) }
         title = TextView(this).apply { textSize = (s.font + 4).toFloat(); setTextColor(-1) }
         tech = TextView(this).apply { textSize = (s.font - 4).toFloat(); setTextColor(0xFFC8D4EA.toInt()) }
@@ -110,6 +119,7 @@ class PlayerActivity : Activity() {
             return b
         }
         channelsButton = add("Каналы") { finish() }
+        fullButton = add("⛶ Весь экран") { forced = true; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
         liveButton = add("● В эфир") { live() }
         add("Программа") { guide() }
         star = add("★") { s.toggleFavorite(Playback.list[index].url); describe() }
@@ -144,16 +154,14 @@ class PlayerActivity : Activity() {
         panel.addView(HorizontalScrollView(this).apply { addView(buttons); setPadding(0, dp(8), 0, 0) })
 
         number = TextView(this).apply { textSize = 42f; setTextColor(-1); background = box(glass); setPadding(dp(20), dp(8), dp(20), dp(8)); visibility = View.GONE }
-        val root = FrameLayout(this)
-        root.addView(view)
-        root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })
-        root.addView(number, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
-        if (s.clock) root.addView(TextClock(this).apply {
+        clockView = TextClock(this).apply {
             format24Hour = "HH:mm"; format12Hour = "HH:mm"; textSize = (s.font + 6).toFloat(); setTextColor(-1); setShadowLayer(6f, 0f, 0f, -0x1000000)
-        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(16), dp(20), 0) })
+        }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         swipes = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (portrait) return true
                 if (panel.visibility == View.VISIBLE) hide.run() else showPanel()
                 return true
             }
@@ -167,6 +175,74 @@ class PlayerActivity : Activity() {
         view.setOnTouchListener { _, e -> swipes.onTouchEvent(e) }
         panel.isClickable = true
         setContentView(root)
+        arrange()
+    }
+
+    /** upright: video on top, the channel list under it; sideways: video fills the screen */
+    private fun arrange() {
+        panel.removeCallbacks(hide)
+        panel.animate().cancel()
+        for (v in listOf(view, panel, number, clockView)) (v.parent as? ViewGroup)?.removeView(v)
+        root.removeAllViews()
+        list = null
+        val screen = FrameLayout(this)
+        screen.addView(view, FrameLayout.LayoutParams(-1, -1))
+        screen.addView(number, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
+        panel.alpha = 1f
+        panel.translationY = 0f
+        panel.visibility = View.VISIBLE
+        fullButton.visibility = if (portrait) View.VISIBLE else View.GONE
+        channelsButton.visibility = if (portrait) View.GONE else View.VISIBLE
+        if (portrait) {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            root.background = background(s)
+            panel.background = box(0x14FFFFFF)
+            root.addView(screen, LinearLayout.LayoutParams(-1, resources.displayMetrics.widthPixels * 9 / 16))
+            root.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) })
+            val channels = ListView(this).apply {
+                divider = ColorDrawable(0)
+                dividerHeight = dp(5)
+                isVerticalScrollBarEnabled = false
+                selector = ColorDrawable(0)
+            }
+            channels.adapter = object : BaseAdapter() {
+                override fun getCount() = Playback.list.size
+                override fun getItem(i: Int) = Playback.list[i]
+                override fun getItemId(i: Int) = i.toLong()
+                override fun getView(i: Int, old: View?, parent: ViewGroup): View {
+                    val row = old as? ChannelRow ?: ChannelRow(this@PlayerActivity, s)
+                    row.bind(i, Playback.list[i], Playback.list[i].url in s.favorites, i == index)
+                    return row
+                }
+            }
+            channels.setOnItemClickListener { _, _, i, _ -> go(i) }
+            channels.setSelection((index - 1).coerceAtLeast(0))
+            list = channels
+            root.addView(channels, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            root.background = ColorDrawable(0xFF000000.toInt())
+            panel.background = box(glass)
+            screen.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })
+            if (s.clock) screen.addView(clockView, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(16), dp(20), 0) })
+            root.addView(screen, LinearLayout.LayoutParams(-1, -1))
+            keep()
+        }
+    }
+
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        if (!::root.isInitialized) return
+        arrange()
+        describe()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        // back from the full screen button returns to the upright view first
+        if (forced) { forced = false; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER }
+        else super.onBackPressed()
     }
 
     override fun onStart() {
@@ -202,6 +278,7 @@ class PlayerActivity : Activity() {
             })
         }
         go(index)
+        if (startAt > 0) { seekTo(startAt); startAt = 0 }
         view.post(tick)
     }
 
@@ -235,6 +312,10 @@ class PlayerActivity : Activity() {
         from = 0
         play(false)
         showPanel()
+        list?.let {
+            (it.adapter as BaseAdapter).notifyDataSetChanged()
+            if (index < it.firstVisiblePosition || index >= it.lastVisiblePosition) it.setSelection((index - 1).coerceAtLeast(0))
+        }
     }
 
     private fun play(asHls: Boolean) {
@@ -468,7 +549,7 @@ class PlayerActivity : Activity() {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
-        val open = panel.visibility == View.VISIBLE
+        val open = portrait || panel.visibility == View.VISIBLE
         val code = e.keyCode
         if (code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
             if (down && typed.length < 5) {
@@ -486,7 +567,7 @@ class PlayerActivity : Activity() {
             // with the panel open, up and down move between the seek bar and the buttons
             KeyEvent.KEYCODE_DPAD_UP -> if (!open) { if (down) go(index + 1); return true } else keep()
             KeyEvent.KEYCODE_DPAD_DOWN -> if (!open) { if (down) go(index - 1); return true } else keep()
-            KeyEvent.KEYCODE_BACK -> if (open) { if (!down) hide.run(); return true }
+            KeyEvent.KEYCODE_BACK -> if (open && !portrait) { if (!down) hide.run(); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT ->
                 if (!open) {
                     if (down) {
