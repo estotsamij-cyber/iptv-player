@@ -1,5 +1,6 @@
 package ee.iptv.player
 
+import android.view.KeyEvent
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -19,13 +20,16 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /** finds programmes by title: on air now or kept in an archive */
-class SearchActivity : Activity() {
+open class SearchActivity : Activity() {
     private lateinit var s: Settings
     private lateinit var input: EditText
     private lateinit var note: TextView
     private lateinit var results: ListView
     private var hits = listOf<Hit>()
     private var asked = 0
+    /** spoken words: the list takes the focus as soon as something is found */
+    private var toResults = false
+    private val overlay get() = this is VoiceResultsActivity
     private val run = Runnable { search() }
 
     private val adapter = object : BaseAdapter() {
@@ -68,7 +72,8 @@ class SearchActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         s = Settings(this)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = background(s); setPadding(dp(12), dp(12), dp(12), 0) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(12), 0) }
+        root.background = if (overlay) android.graphics.drawable.ColorDrawable((0xD9 shl 24) or s.colors.panel) else background(s)
         input = EditText(this).apply {
             hint = "Фильм или передача"
             textSize = s.font.toFloat()
@@ -111,7 +116,20 @@ class SearchActivity : Activity() {
             true
         }
         input.requestFocus()
+        intent.getStringExtra("query")?.let { speak(it) }
     }
+
+    private fun speak(text: String) {
+        toResults = true
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+        input.setText(text)
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (voiceKey(e) { speak(it) }) return true
+        return super.dispatchKeyEvent(e)
+    }
+
 
     override fun onResume() {
         super.onResume()
@@ -133,6 +151,7 @@ class SearchActivity : Activity() {
             hits = found
             adapter.notifyDataSetChanged()
             note.text = message
+            if (toResults && found.isNotEmpty()) { toResults = false; results.post { results.requestFocus(); results.setSelection(0) } }
         }
         if (text.length < 2) { show(emptyList(), "Ищет по тому, что идёт сейчас, и по архиву"); return }
         val find = Epg.searcher(this)
@@ -163,7 +182,9 @@ class SearchActivity : Activity() {
             s.group = c.group
             Playback.list = list
             val index = list.indexOfFirst { it.url == c.url }.coerceAtLeast(0)
-            startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", index).putExtra("from", from))
+            startActivity(Intent(this, PlayerActivity::class.java).putExtra("index", index).putExtra("from", from)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            if (overlay) finish()
             return
         }
         val url = if (from == 0L) c.url else M3u.archiveUrl(c, from, now, (hit.show.stop - from).coerceAtLeast(60))

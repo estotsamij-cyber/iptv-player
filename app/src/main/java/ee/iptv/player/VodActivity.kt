@@ -1,6 +1,7 @@
 package ee.iptv.player
 
 import android.app.Activity
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
@@ -448,6 +449,10 @@ class VodActivity : Activity() {
     private var swallowBack = false
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (voiceKey(e) {
+                startActivity(Intent(this, MediaActivity::class.java).putExtra("query", it)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }) return true
         val code = e.keyCode
         val down = e.action == KeyEvent.ACTION_DOWN
         if (code == KeyEvent.KEYCODE_BACK && swallowBack) {

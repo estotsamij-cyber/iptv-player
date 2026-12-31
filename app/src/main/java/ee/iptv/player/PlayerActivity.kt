@@ -1,6 +1,7 @@
 package ee.iptv.player
 
 import android.app.Activity
+import android.content.Intent
 import android.app.AlertDialog
 import android.app.Dialog
 import android.graphics.drawable.ColorDrawable
@@ -854,7 +855,21 @@ class PlayerActivity : Activity() {
 
     private var swallowBack = false
 
+    /** a programme picked from the spoken search arrives at the player that is already open */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (Playback.list.isEmpty()) return
+        val at = intent.getIntExtra("index", 0).coerceIn(Playback.list.indices)
+        val start = intent.getLongExtra("from", 0)
+        closeDrawer()
+        if (player == null) { index = at; startAt = start; return }
+        go(at)
+        if (start > 0) seekTo(start)
+    }
+
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (voiceKey(e) { voiceSearch(it) }) return true
         if (e.keyCode == KeyEvent.KEYCODE_BACK && swallowBack) {
             if (e.action == KeyEvent.ACTION_UP) swallowBack = false
             return true

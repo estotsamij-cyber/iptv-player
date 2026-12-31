@@ -23,6 +23,11 @@ import java.util.Locale
 
 /** TV guide: channels down the side, time across, filled from the XMLTV guide */
 class GuideActivity : Activity() {
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (voiceKey(e) { voiceSearch(it) }) return true
+        return super.dispatchKeyEvent(e)
+    }
+
     private lateinit var grid: Grid
     private lateinit var s: Settings
     private lateinit var info: TextView

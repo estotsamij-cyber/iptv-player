@@ -1,5 +1,6 @@
 package ee.iptv.player
 
+import android.view.KeyEvent
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
@@ -46,8 +47,25 @@ class MediaActivity : Activity() {
         super.onCreate(state)
         s = Settings(this)
         stack.add(Cats())
+        pending = intent.getStringExtra("query")
         build()
     }
+
+    /** words spoken before the library itself was loaded wait here */
+    private var pending: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pending = intent.getStringExtra("query")
+    }
+
+    private fun spoken(text: String) { pending = text; render() }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (voiceKey(e) { spoken(it) }) return true
+        return super.dispatchKeyEvent(e)
+    }
+
 
     private fun build() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = background(s); setPadding(dp(12), dp(12), dp(12), 0) }
@@ -129,6 +147,13 @@ class MediaActivity : Activity() {
     }
 
     private fun render() {
+        val words = pending
+        if (words != null && home != null) {
+            pending = null
+            search.setText(words)
+            find(words)
+            if (stack.last() is Grid) return
+        }
         val screen = stack.last()
         search.visibility = if (screen is Cats || screen is Grid) View.VISIBLE else View.GONE
         if (Portal.parse(s.portal) == null) {

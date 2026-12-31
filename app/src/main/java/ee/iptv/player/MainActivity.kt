@@ -1,5 +1,6 @@
 package ee.iptv.player
 
+import android.view.KeyEvent
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
@@ -46,6 +47,11 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         Epg.onChange = null
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (voiceKey(e) { voiceSearch(it) }) return true
+        return super.dispatchKeyEvent(e)
     }
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
