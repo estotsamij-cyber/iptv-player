@@ -16,7 +16,11 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.*
 import androidx.media3.common.*
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import org.json.JSONObject
@@ -32,6 +36,8 @@ class VodActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var times: TextView
     private lateinit var tech: TextView
+    private lateinit var info: TextView
+    private val stats = StreamStats()
     private lateinit var seek: SeekBar
     private lateinit var pauseButton: TextView
     private lateinit var qualityButton: TextView
@@ -66,6 +72,7 @@ class VodActivity : Activity() {
     private val applySeek = Runnable { seeking = false; player?.seekTo(target * 1000) }
     private val tick = object : Runnable {
         override fun run() {
+            stats.sample()
             progress()
             if (player?.isPlaying == true && SystemClock.elapsedRealtime() - savedAt > 20_000) save()
             view.postDelayed(this, 1000)
@@ -100,6 +107,7 @@ class VodActivity : Activity() {
         title = TextView(this).apply { textSize = (s.font + 3).toFloat(); setTextColor(-1) }
         times = TextView(this).apply { textSize = (s.font - 4).toFloat(); setTextColor(0xFFC8D4EA.toInt()) }
         tech = TextView(this).apply { textSize = (s.font - 4).toFloat(); setTextColor(s.colors.accent) }
+        info = TextView(this).apply { textSize = (s.font - 6).toFloat(); setTextColor(0xFFC8D4EA.toInt()) }
         seek = SeekBar(this).apply {
             progressTintList = ColorStateList.valueOf(s.colors.accent)
             thumbTintList = ColorStateList.valueOf(s.colors.accent)
@@ -145,6 +153,7 @@ class VodActivity : Activity() {
         panel.addView(title)
         panel.addView(seek, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         panel.addView(times)
+        panel.addView(info)
         panel.addView(tech)
         panel.addView(HorizontalScrollView(this).apply { addView(buttons); setPadding(0, dp(8), 0, 0) })
         skipped = TextView(this).apply {
@@ -213,12 +222,24 @@ class VodActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (!::view.isInitialized || player != null) return
+        // a film can be read far ahead: as much as the memory of the box allows
+        val bytes = (Runtime.getRuntime().maxMemory() * 45 / 100).coerceIn(48L shl 20, 300L shl 20).toInt()
+        val load = DefaultLoadControl.Builder()
+            // after a stall it collects 10 seconds first, so that it does not stop again at once
+            .setBufferDurationsMs(180_000, 300_000, 2_500, 10_000)
+            .setTargetBufferBytes(bytes)
+            .build()
+        stats.limit = bytes
+        val source = DefaultDataSource.Factory(this, DefaultHttpDataSource.Factory().setTransferListener(stats))
         player = ExoPlayer.Builder(this, renderers(this, s))
+            .setLoadControl(load)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(source))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build().also { p ->
                 view.player = p
+                p.addAnalyticsListener(stats)
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) { failed(error) }
                     override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) ended() }
@@ -265,6 +286,7 @@ class VodActivity : Activity() {
         seeking = false
         index = i
         current = null
+        stats.reset()
         player?.stop()
         val film = VodNow.details.optString("title").ifEmpty { VodNow.item.optString("title") }
         title.text = if (series.isEmpty()) film else "$film · ${name(i)}"
@@ -296,6 +318,7 @@ class VodActivity : Activity() {
         val p = player ?: return
         val item = MediaItem.Builder().setUri(links[link].second)
         if (asHls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
+        stats.newStream()
         p.setMediaItem(item.build(), resume)
         p.prepare()
         p.play()
@@ -368,6 +391,8 @@ class VodActivity : Activity() {
             seek.keyProgressIncrement = s.step
         }
         seek.progress = at.toInt()
+        seek.secondaryProgress = (p.bufferedPosition / 1000).toInt()
+        info.text = stats.describe(p)
         val playing = links.getOrNull(link)?.first.orEmpty()
         times.text = "${timeText(at)} / ${if (length > 0) timeText(length) else "—"} · " +
             (if (playing.isEmpty()) "" else qualityName(playing)) +
