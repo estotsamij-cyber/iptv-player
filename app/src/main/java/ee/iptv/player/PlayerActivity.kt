@@ -231,6 +231,7 @@ class PlayerActivity : Activity() {
         })
         view.setOnTouchListener { _, e -> swipes.onTouchEvent(e) }
         panel.isClickable = true
+        underCamera()
         setContentView(root)
         arrange()
         format()
@@ -288,6 +289,7 @@ class PlayerActivity : Activity() {
         box.addView(items, LinearLayout.LayoutParams(-1, 0, 1f))
         stage.addView(box, FrameLayout.LayoutParams(resources.displayMetrics.widthPixels * 42 / 100, -1, Gravity.START)
             .apply { setMargins(dp(10), dp(10), 0, dp(10)) })
+        box.clearOfCamera()
         drawer = box
         drawerList = items
         items.setSelection(at.coerceAtLeast(0))
@@ -424,6 +426,7 @@ class PlayerActivity : Activity() {
             return
         }
         screen.addView(skipped, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(24), 0, dp(24), 0) })
+        skipped.clearOfCamera()
         leavePanel()
         panel.alpha = 1f
         panel.translationY = 0f
@@ -436,6 +439,7 @@ class PlayerActivity : Activity() {
             panel.background = box(0x14FFFFFF)
             root.addView(screen, LinearLayout.LayoutParams(-1, resources.displayMetrics.widthPixels * 9 / 16))
             root.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) })
+            panel.clearOfCamera()
             val channels = ListView(this).apply {
                 divider = ColorDrawable(0)
                 dividerHeight = dp(5)
@@ -462,6 +466,7 @@ class PlayerActivity : Activity() {
             root.background = ColorDrawable(0xFF000000.toInt())
             panel.background = box(glass)
             screen.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })
+            panel.clearOfCamera()
             if (s.clock) screen.addView(clockView, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(16), dp(20), 0) })
             root.addView(screen, LinearLayout.LayoutParams(-1, -1))
             keep()

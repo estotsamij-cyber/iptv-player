@@ -185,7 +185,10 @@ class VodActivity : Activity() {
         root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.post { format() } }
         root.addView(skipped, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(24), 0, dp(24), 0) })
         root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })
+        underCamera()
         setContentView(root)
+        skipped.clearOfCamera()
+        panel.clearOfCamera()
         fullscreen()
         format()
     }

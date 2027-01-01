@@ -3,6 +3,10 @@ package ee.iptv.player
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.StateListAnimator
+import android.app.Activity
+import android.os.Build
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -107,4 +111,27 @@ fun Context.button(label: String, s: Settings, active: Boolean = false, click: (
     setTextColor(textColors(if (active) 0xFF08101C.toInt() else -1))
     setOnClickListener { click() }
     lively()
+}
+
+/** the picture goes under the front camera too, with no black strip beside it */
+fun Activity.underCamera() {
+    if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    }
+}
+
+/** panels and lists keep away from the camera hole; call after the view has its layout params */
+fun View.clearOfCamera() {
+    if (Build.VERSION.SDK_INT < 28) return
+    val start = layoutParams as ViewGroup.MarginLayoutParams
+    val left = start.leftMargin
+    val right = start.rightMargin
+    setOnApplyWindowInsetsListener { v, insets ->
+        val p = v.layoutParams as ViewGroup.MarginLayoutParams
+        p.leftMargin = left + (insets.displayCutout?.safeInsetLeft ?: 0)
+        p.rightMargin = right + (insets.displayCutout?.safeInsetRight ?: 0)
+        v.layoutParams = p
+        insets
+    }
+    post { requestApplyInsets() }
 }
