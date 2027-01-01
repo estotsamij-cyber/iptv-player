@@ -434,6 +434,7 @@ class PlayerActivity : Activity() {
         fullButton.visibility = if (portrait) View.VISIBLE else View.GONE
         channelsButton.visibility = if (portrait) View.GONE else View.VISIBLE
         if (portrait) {
+            if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(true)
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
             root.background = background(s)
             panel.background = box(0x14FFFFFF)
@@ -461,8 +462,7 @@ class PlayerActivity : Activity() {
             list = channels
             root.addView(channels, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
         } else {
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            fullScreen()
             root.background = ColorDrawable(0xFF000000.toInt())
             panel.background = box(glass)
             screen.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })

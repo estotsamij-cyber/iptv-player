@@ -10,6 +10,7 @@ import android.view.WindowManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
@@ -134,4 +135,16 @@ fun View.clearOfCamera() {
         insets
     }
     post { requestApplyInsets() }
+}
+
+/** hides the system bars and lays the window out over the whole screen, camera side included */
+@Suppress("DEPRECATION")
+fun Activity.fullScreen() {
+    // without this the content stays beside the camera and the bare window background shows there
+    window.setBackgroundDrawable(ColorDrawable(0xFF000000.toInt()))
+    if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
 }
