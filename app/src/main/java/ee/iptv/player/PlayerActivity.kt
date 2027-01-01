@@ -378,16 +378,19 @@ class PlayerActivity : Activity() {
         if (!skipping() || direction != skipSide) skipTotal = 0
         skipSide = direction
         skippedAt = SystemClock.elapsedRealtime()
-        skipTotal += s.step
-        var to = (if (seeking) target else moment()) + direction * s.step
+        val start = if (seeking) target else moment()
+        var to = start + direction * s.step
+        // stay between the oldest moment of the archive and the live broadcast;
         // the archive has nothing from the last half a minute yet
-        if (direction < 0) to = minOf(to, now - 30)
+        to = if (direction < 0) minOf(maxOf(to, minOf(start, now - c.days * 86400L + 60)), now - 30) else minOf(to, now)
+        // count only what was really skipped
+        skipTotal += kotlin.math.abs(to - start)
         target = to
         seeking = true
         view.removeCallbacks(applySeek)
         view.postDelayed(applySeek, 700)
         shown?.let { seek.progress = (to - it.start).toInt() }
-        times.text = "Перемотка на ${clock(minOf(to, now))}"
+        times.text = "Перемотка на ${clock(to)}"
         skipped.text = if (direction < 0) "⏪  $skipTotal сек" else "$skipTotal сек  ⏩"
         (skipped.layoutParams as FrameLayout.LayoutParams).gravity =
             Gravity.CENTER_VERTICAL or (if (direction < 0) Gravity.START else Gravity.END)

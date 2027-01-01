@@ -425,9 +425,10 @@ class VodActivity : Activity() {
         skipSide = direction
         skippedAt = SystemClock.elapsedRealtime()
         val step = s.step * times
-        skipTotal += step
         val from = if (seeking) target else (player?.currentPosition ?: 0) / 1000
         val to = (from + direction * step).coerceIn(0, maxOf(0, length - 3))
+        // count only what was really skipped: nothing is added at the start or the end
+        skipTotal += kotlin.math.abs(to - from)
         target = to
         seeking = true
         view.removeCallbacks(applySeek)
