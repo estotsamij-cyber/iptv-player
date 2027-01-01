@@ -225,7 +225,7 @@ class PlayerActivity : Activity() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 val dx = e2.x - (e1 ?: return false).x
                 if (abs(dx) < dp(80) || abs(dx) < abs(e2.y - e1.y) * 1.5f) return false
-                go(if (dx < 0) index + 1 else index - 1)
+                go(if (dx < 0) index + 1 else index - 1, quiet = true)
                 return true
             }
         })
@@ -603,7 +603,8 @@ class PlayerActivity : Activity() {
         super.onSaveInstanceState(out)
     }
 
-    private fun go(i: Int) {
+    /** quiet: a swipe changes the channel without bringing up the bar, a tap does that */
+    private fun go(i: Int, quiet: Boolean = false) {
         val n = Playback.list.size
         index = (i % n + n) % n
         val url = Playback.list[index].url
@@ -617,7 +618,8 @@ class PlayerActivity : Activity() {
         from = 0
         play(false)
         leavePanel()
-        showPanel()
+        // upright the bar is a part of the screen, and one that is already open follows the channel
+        if (!quiet || portrait || panel.visibility == View.VISIBLE) showPanel()
         notice()
         list?.let {
             (it.adapter as BaseAdapter).notifyDataSetChanged()
